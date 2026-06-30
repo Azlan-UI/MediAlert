@@ -22,4 +22,10 @@ public class RegisterRequest
 
     [Required(ErrorMessage = "Role selection is required.")]
     public string Role { get; set; } = string.Empty;
+
+    // Doctor specific fields
+    public string? LicenseNumber { get; set; }
+    public string? Specialization { get; set; }
+    public string? Qualifications { get; set; }
+    public int? YearsOfExperience { get; set; }
 }

@@ -22,12 +22,14 @@ public class AdminDoctorOverviewDto
     public string Qualifications { get; set; } = string.Empty;
     public int YearsOfExperience { get; set; }
     public string VerificationStatus { get; set; } = string.Empty;
+    public string? RejectionReason { get; set; }
     public DateTime CreatedAt { get; set; }
 }
 
 public class VerifyDoctorRequest
 {
-    public string VerificationStatus { get; set; } = "Verified"; // "Verified" or "Rejected"
+    public string VerificationStatus { get; set; } = string.Empty;
+    public string? RejectionReason { get; set; }
 }
 
 public class AdminConsultationOverviewDto

@@ -1,5 +1,5 @@
 @page "/doctors"
-@attribute [Authorize(Policy = MediAlert.Constants.AuthorizationPolicies.PremiumPatient)]
+@attribute [Authorize(Roles = "Patient")]
 @rendermode InteractiveServer
 @using System.Net.Http.Headers
 @using System.Text.Json
@@ -17,7 +17,7 @@
 
     <div class="search-container">
         <div class="search-bar">
-            <input type="text" class="form-control search-input" placeholder="Search by specialization (e.g., Cardiology)" @bind="searchSpecialization" @bind:event="oninput" @onkeyup="HandleKeyUp" />
+            <input type="text" class="form-control search-input" placeholder="Search by name or specialization (e.g., Cardiology)" @bind="searchSpecialization" @bind:event="oninput" @onkeyup="HandleKeyUp" />
             <button class="btn btn-primary" @onclick="SearchDoctorsAsync" disabled="@isLoading">
                 @(isLoading ? "Searching..." : "Search")
             </button>
@@ -58,6 +58,14 @@
                         <div class="doctor-title-info">
                             <h3>Dr. @doc.FullName</h3>
                             <span class="specialization">@doc.Specialization</span>
+                            @if (!string.IsNullOrEmpty(doc.Qualifications))
+                            {
+                                <div class="text-muted" style="font-size: 0.85rem;"><i class="bi bi-award me-1"></i>@doc.Qualifications</div>
+                            }
+                            @if (!string.IsNullOrEmpty(doc.LicenseNumber))
+                            {
+                                <div class="text-muted" style="font-size: 0.85rem;"><i class="bi bi-card-heading me-1"></i>Lic: @doc.LicenseNumber</div>
+                            }
                         </div>
                         @if (doc.IsVerified)
                         {

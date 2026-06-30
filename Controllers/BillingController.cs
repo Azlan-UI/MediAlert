@@ -8,7 +8,7 @@ using Microsoft.AspNetCore.Mvc;
 namespace MediAlert.Controllers;
 
 [ApiController]
-[Authorize(Roles = UserRoles.Patient)]
+[Authorize(Roles = $"{UserRoles.Patient},{UserRoles.Doctor}")]
 [Route("api/v1/[controller]")]
 [Produces("application/json")]
 public class BillingController : ControllerBase

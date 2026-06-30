@@ -1,9 +1,10 @@
 @page "/appointments/manager"
-@attribute [Authorize(Policy = MediAlert.Constants.AuthorizationPolicies.PremiumPatient)]
+@attribute [Authorize(Roles = "Patient")]
 @rendermode InteractiveServer
 @using System.Net.Http.Headers
 @using System.Text.Json
 @using MediAlert.DTOs.Appointments
+@using MediAlert.DTOs.Doctors
 @inject NavigationManager Navigation
 @inject IJSRuntime JS
 
@@ -27,27 +28,77 @@
 
                 <div class="field-row">
                     <div class="field-group">
-                        <label for="appointmentType">Appointment Type</label>
-                        <InputText id="appointmentType" class="form-control" @bind-Value="requestModel.AppointmentType" />
+                        <label for="doctorId">Doctor</label>
+                        <InputSelect TValue="Guid" id="doctorId" class="form-control" Value="requestModel.DoctorId" ValueChanged="OnDoctorChanged" ValueExpression="() => requestModel.DoctorId">
+                            <option value="@Guid.Empty">-- Choose a Doctor --</option>
+                            @if (verifiedDoctors != null)
+                            {
+                                @foreach (var doc in verifiedDoctors)
+                                {
+                                    <option value="@doc.DoctorId">Dr. @doc.FullName (@doc.Specialization)</option>
+                                }
+                            }
+                        </InputSelect>
+                        <ValidationMessage For="() => requestModel.DoctorId" />
                     </div>
 
                     <div class="field-group">
-                        <label for="location">Location / URL</label>
-                        <InputText id="location" class="form-control" @bind-Value="requestModel.Location" />
+                        <label for="appointmentType">Appointment Type</label>
+                        <InputSelect id="appointmentType" class="form-control" @bind-Value="requestModel.AppointmentType">
+                            <option value="General Checkup">General Checkup</option>
+                            <option value="Video">Video</option>
+                            <option value="Follow-up">Follow-up</option>
+                            <option value="Urgent">Urgent</option>
+                        </InputSelect>
                     </div>
+                </div>
+
+                <div class="field-group">
+                    <label for="location">Location / URL</label>
+                    <InputText id="location" class="form-control" @bind-Value="requestModel.Location" />
                 </div>
 
                 <div class="field-row">
                     <div class="field-group">
-                        <label for="scheduledDateTime">Date & Time</label>
-                        <InputDate Type="InputDateType.DateTimeLocal" id="scheduledDateTime" class="form-control" @bind-Value="requestModel.ScheduledDateTime" />
+                        <label for="appointmentDate">Select Date</label>
+                        <input type="date" id="appointmentDate" class="form-control" value="@(selectedDate?.ToString("yyyy-MM-dd"))" @onchange="OnDateChanged" min="@(DateTime.Now.ToString("yyyy-MM-dd"))" disabled="@(requestModel.DoctorId == Guid.Empty)" />
                     </div>
 
                     <div class="field-group">
                         <label for="duration">Duration (mins)</label>
-                        <InputNumber id="duration" class="form-control" @bind-Value="requestModel.DurationMinutes" />
+                        <InputNumber id="duration" class="form-control" @bind-Value="requestModel.DurationMinutes" @bind-Value:after="OnDurationChanged" />
                     </div>
                 </div>
+
+                @if (selectedDate.HasValue)
+                {
+                    <div class="field-group">
+                        <label>Available Slots</label>
+                        <div class="slots-container mt-2">
+                            @if (isSlotsLoading)
+                            {
+                                <p class="text-muted">Loading available slots...</p>
+                            }
+                            else if (availableSlotsForSelectedDate.Count == 0)
+                            {
+                                <p class="text-muted">No slots available on this date.</p>
+                            }
+                            else
+                            {
+                                <div style="display: flex; flex-wrap: wrap; gap: 8px;">
+                                    @foreach (var slot in availableSlotsForSelectedDate)
+                                    {
+                                        var isSelected = requestModel.ScheduledDateTime.TimeOfDay == slot && requestModel.ScheduledDateTime.Date == selectedDate.Value.Date;
+                                        <button type="button" class="btn @(isSelected ? "btn-primary" : "btn-outline-primary")" style="padding: 6px 12px; border-radius: 6px;" @onclick="() => SelectSlot(slot)">
+                                            @DateTime.Today.Add(slot).ToString("h:mm tt")
+                                        </button>
+                                    }
+                                </div>
+                            }
+                        </div>
+                        <ValidationMessage For="() => requestModel.ScheduledDateTime" />
+                    </div>
+                }
                 
                 <div class="field-group">
                     <label for="notes">Notes</label>
@@ -91,9 +142,18 @@
                         @foreach (var appt in appointments.OrderBy(a => a.ScheduledDateTime))
                         {
                             <tr>
-                                <td>@appt.ScheduledDateTime.ToString("f")</td>
+                                <td>@appt.ScheduledDateTime.ToLocalTime().ToString("f")</td>
                                 <td>@appt.AppointmentType</td>
-                                <td>@appt.Location</td>
+                                <td>
+                                    @if (!string.IsNullOrEmpty(appt.Location) && appt.Location.StartsWith("http", StringComparison.OrdinalIgnoreCase))
+                                    {
+                                        <a href="@appt.Location" target="_blank" class="btn btn-sm btn-outline-primary">Join Video</a>
+                                    }
+                                    else
+                                    {
+                                        @appt.Location
+                                    }
+                                </td>
                                 <td><span class="badge badge-success">@appt.Status</span></td>
                                 <td>
                                     @if (appt.Status.Equals("Scheduled", StringComparison.OrdinalIgnoreCase))
@@ -122,11 +182,18 @@
     };
 
     private List<AppointmentSummaryResponse>? appointments;
+    private List<DoctorSummaryResponse>? verifiedDoctors;
+    private List<DoctorAvailabilityResponse>? currentDoctorAvailabilities;
+    private List<DateTime>? currentDoctorBookedSlots;
+    private DateTime? selectedDate;
+    private List<TimeSpan> availableSlotsForSelectedDate = new();
+    
     private string? token;
     private string? statusMessage;
     private bool hasError;
     private bool isSaving;
     private bool isLoading = true;
+    private bool isSlotsLoading = false;
     private Guid? isCancellingId;
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
@@ -135,6 +202,7 @@
         {
             token = await JS.InvokeAsync<string?>("localStorage.getItem", "medialert_token");
             await LoadAppointmentsAsync();
+            await LoadDoctorsAsync();
             StateHasChanged();
         }
     }
@@ -161,8 +229,151 @@
         }
     }
 
+    private async Task LoadDoctorsAsync()
+    {
+        try
+        {
+            using var http = CreateHttpClient();
+            var response = await http.GetAsync("api/v1/Doctors/search");
+            if (response.IsSuccessStatusCode)
+            {
+                verifiedDoctors = await response.Content.ReadFromJsonAsync<List<DoctorSummaryResponse>>(JsonOptions);
+            }
+        }
+        catch (Exception ex)
+        {
+            ShowError("Failed to load doctors: " + ex.Message);
+        }
+    }
+
+    private async Task OnDoctorChanged(Guid value)
+    {
+        requestModel.DoctorId = value;
+        if (value != Guid.Empty)
+        {
+            try
+            {
+                using var http = CreateHttpClient();
+                var response = await http.GetAsync($"api/v1/Doctors/{value}/availability");
+                if (response.IsSuccessStatusCode)
+                {
+                    currentDoctorAvailabilities = await response.Content.ReadFromJsonAsync<List<DoctorAvailabilityResponse>>(JsonOptions);
+                }
+            }
+            catch (Exception ex)
+            {
+                ShowError("Failed to load doctor availability: " + ex.Message);
+            }
+
+            if (selectedDate.HasValue)
+            {
+                await LoadAvailableSlotsForDateAsync(selectedDate.Value);
+            }
+        }
+        else
+        {
+            currentDoctorAvailabilities = null;
+            availableSlotsForSelectedDate.Clear();
+        }
+    }
+
+    private async Task OnDateChanged(ChangeEventArgs e)
+    {
+        if (DateTime.TryParse(e.Value?.ToString(), out var date))
+        {
+            selectedDate = date;
+            await LoadAvailableSlotsForDateAsync(date);
+        }
+    }
+
+    private void OnDurationChanged()
+    {
+        if (selectedDate.HasValue)
+        {
+            GenerateSlots(selectedDate.Value);
+        }
+    }
+
+    private async Task LoadAvailableSlotsForDateAsync(DateTime date)
+    {
+        if (requestModel.DoctorId == Guid.Empty || currentDoctorAvailabilities == null) return;
+
+        isSlotsLoading = true;
+        try
+        {
+            using var http = CreateHttpClient();
+            var response = await http.GetAsync($"api/v1/Doctors/{requestModel.DoctorId}/booked-slots?date={date:yyyy-MM-dd}");
+            if (response.IsSuccessStatusCode)
+            {
+                currentDoctorBookedSlots = await response.Content.ReadFromJsonAsync<List<DateTime>>(JsonOptions);
+            }
+            
+            GenerateSlots(date);
+        }
+        catch (Exception ex)
+        {
+            ShowError("Failed to load booked slots: " + ex.Message);
+        }
+        finally
+        {
+            isSlotsLoading = false;
+        }
+    }
+
+    private void GenerateSlots(DateTime date)
+    {
+        availableSlotsForSelectedDate.Clear();
+        if (currentDoctorAvailabilities == null) return;
+
+        var dayOfWeek = (int)date.DayOfWeek;
+        
+        var availabilitiesForDate = currentDoctorAvailabilities
+            .Where(a => (!a.IsRecurring && a.SpecificDate?.Date == date.Date) ||
+                        (a.IsRecurring && a.DayOfWeek == dayOfWeek))
+            .ToList();
+
+        foreach (var avail in availabilitiesForDate)
+        {
+            var start = avail.StartTime.ToTimeSpan();
+            var end = avail.EndTime.ToTimeSpan();
+            
+            var current = start;
+            while (current.Add(TimeSpan.FromMinutes(requestModel.DurationMinutes)) <= end)
+            {
+                var slotDateTimeUtc = new DateTime(date.Year, date.Month, date.Day, current.Hours, current.Minutes, current.Seconds, DateTimeKind.Utc);
+                
+                if (currentDoctorBookedSlots == null || !currentDoctorBookedSlots.Any(b => b == slotDateTimeUtc))
+                {
+                    if (slotDateTimeUtc > DateTime.UtcNow)
+                    {
+                        availableSlotsForSelectedDate.Add(current);
+                    }
+                }
+                
+                current = current.Add(TimeSpan.FromMinutes(requestModel.DurationMinutes));
+            }
+        }
+        
+        availableSlotsForSelectedDate = availableSlotsForSelectedDate.Distinct().OrderBy(t => t).ToList();
+    }
+
+    private void SelectSlot(TimeSpan slot)
+    {
+        if (selectedDate.HasValue)
+        {
+            var date = selectedDate.Value.Date;
+            requestModel.ScheduledDateTime = new DateTime(date.Year, date.Month, date.Day, slot.Hours, slot.Minutes, slot.Seconds, DateTimeKind.Utc);
+        }
+    }
+
     private async Task BookAppointmentAsync()
     {
+        if (requestModel.DoctorId == Guid.Empty)
+        {
+            ShowError("Please select a doctor.");
+            return;
+        }
+
         isSaving = true;
         statusMessage = null;
         hasError = false;
@@ -179,6 +390,7 @@
             }
 
             statusMessage = "Appointment booked successfully.";
+            requestModel.DoctorId = Guid.Empty;
             requestModel.AppointmentType = "";
             requestModel.Location = "";
             requestModel.Notes = "";

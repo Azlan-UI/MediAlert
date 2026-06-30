@@ -26,15 +26,18 @@ public sealed class CaregiverService : ICaregiverService
     private readonly ApplicationDbContext _db;
     private readonly UserManager<ApplicationUser> _userManager;
     private readonly ILogger<CaregiverService> _logger;
+    private readonly MediAlert.Services.Notifications.INotificationService _notificationService;
 
     public CaregiverService(
         ApplicationDbContext db,
         UserManager<ApplicationUser> userManager,
-        ILogger<CaregiverService> logger)
+        ILogger<CaregiverService> logger,
+        MediAlert.Services.Notifications.INotificationService notificationService)
     {
         _db = db;
         _userManager = userManager;
         _logger = logger;
+        _notificationService = notificationService;
     }
 
     // ──────────────────────────────────────────────────────────────────────────
@@ -55,6 +58,7 @@ public sealed class CaregiverService : ICaregiverService
 
         // Resolve patient
         var patient = await _db.Patients
+            .Include(p => p.User)
             .AsNoTracking()
             .FirstOrDefaultAsync(p => p.UserId == patientId.ToString(), cancellationToken);
 
@@ -74,6 +78,7 @@ public sealed class CaregiverService : ICaregiverService
                 StatusCodes.Status404NotFound);
 
         var caregiver = await _db.Caregivers
+            .Include(c => c.User)
             .AsNoTracking()
             .FirstOrDefaultAsync(c => c.UserId == caregiverUser.Id, cancellationToken);
 
@@ -88,7 +93,7 @@ public sealed class CaregiverService : ICaregiverService
             .AsNoTracking()
             .FirstOrDefaultAsync(l =>
                 l.CaregiverId == caregiver.CaregiverId &&
-                l.PatientId == patientId &&
+                l.PatientId == patient.PatientId &&
                 l.Status != LinkStatuses.Rejected &&
                 l.Status != LinkStatuses.Revoked,
                 cancellationToken);
@@ -105,7 +110,7 @@ public sealed class CaregiverService : ICaregiverService
             CaregiverId            = caregiver.CaregiverId,
             PatientId              = patient.PatientId,
             Status                 = LinkStatuses.Pending,
-            CreatedAt              = DateTime.UtcNow,
+            CreatedAt              = DateTime.UtcNow
         };
 
         await _db.CaregiverPatientLinks.AddAsync(link, cancellationToken);
@@ -129,8 +134,30 @@ public sealed class CaregiverService : ICaregiverService
             "Patient {PatientId} sent caregiver link request to CaregiverId {CaregiverId}.",
             patientId, caregiver.CaregiverId);
 
+        await _notificationService.SendNotificationAsync(
+            caregiver.UserId,
+            "New Link Request",
+            $"{patient.User.FullName} wants to link you as their caregiver.",
+            "System",
+            "/caregiver/dashboard",
+            cancellationToken);
+
         return CaregiverServiceResult<CaregiverPatientLinkResponse>.Success(
-            MapLinkResponse(link), StatusCodes.Status201Created);
+            new CaregiverPatientLinkResponse
+            {
+                LinkId                = link.CaregiverPatientLinkId,
+                CaregiverId           = link.CaregiverId,
+                PatientId             = link.PatientId,
+                PatientFullName       = patient.User?.FullName ?? string.Empty,
+                CaregiverFullName     = caregiver.User?.FullName ?? string.Empty,
+                PermissionLevel       = "ReadOnly",
+                Status                = link.Status,
+                RelationshipToPatient = null,
+                RequestedByUserId     = link.PatientId.ToString(),
+                RequestedAt           = link.CreatedAt,
+                ApprovedAt            = null,
+                RejectedAt            = null,
+            }, StatusCodes.Status201Created);
     }
 
     // ──────────────────────────────────────────────────────────────────────────
@@ -143,6 +170,10 @@ public sealed class CaregiverService : ICaregiverService
         CancellationToken cancellationToken = default)
     {
         var link = await _db.CaregiverPatientLinks
+            .Include(l => l.Patient)
+                .ThenInclude(p => p.User)
+            .Include(l => l.Caregiver)
+                .ThenInclude(c => c.User)
             .FirstOrDefaultAsync(l => l.CaregiverPatientLinkId == linkId, cancellationToken);
 
         if (link is null)
@@ -181,6 +212,17 @@ public sealed class CaregiverService : ICaregiverService
             "CaregiverId {CaregiverId} approved link {LinkId} for PatientId {PatientId}.",
             caregiverId, linkId, link.PatientId);
 
+        if (link.Patient?.UserId != null)
+        {
+            await _notificationService.SendNotificationAsync(
+                link.Patient.UserId,
+                "Link Approved",
+                $"{caregiver.User.FullName} has approved your caregiver link request.",
+                "System",
+                "/patient/dashboard",
+                cancellationToken);
+        }
+
         return CaregiverServiceResult<CaregiverPatientLinkResponse>.Success(MapLinkResponse(link));
     }
 
@@ -195,6 +237,10 @@ public sealed class CaregiverService : ICaregiverService
         CancellationToken cancellationToken = default)
     {
         var link = await _db.CaregiverPatientLinks
+            .Include(l => l.Patient)
+                .ThenInclude(p => p.User)
+            .Include(l => l.Caregiver)
+                .ThenInclude(c => c.User)
             .FirstOrDefaultAsync(l => l.CaregiverPatientLinkId == linkId, cancellationToken);
 
         if (link is null)
@@ -229,6 +275,17 @@ public sealed class CaregiverService : ICaregiverService
 
         _logger.LogInformation(
             "CaregiverId {CaregiverId} rejected link {LinkId}.", caregiverId, linkId);
+
+        if (link.Patient?.UserId != null)
+        {
+            await _notificationService.SendNotificationAsync(
+                link.Patient.UserId,
+                "Link Rejected",
+                $"{caregiver.User.FullName} has rejected your caregiver link request.",
+                "System",
+                "/patient/dashboard",
+                cancellationToken);
+        }
 
         return CaregiverServiceResult<CaregiverPatientLinkResponse>.Success(MapLinkResponse(link));
     }
@@ -276,6 +333,28 @@ public sealed class CaregiverService : ICaregiverService
 
         _logger.LogInformation(
             "Link {LinkId} revoked by UserId {UserId}.", linkId, requestingUserId);
+
+        var revokerIdStr = requestingUserId.ToString();
+        if (link.Patient?.UserId == revokerIdStr && link.Caregiver?.UserId != null)
+        {
+            await _notificationService.SendNotificationAsync(
+                link.Caregiver.UserId,
+                "Link Revoked",
+                $"Your access to {link.Patient.User?.FullName ?? "the patient"}'s profile has been revoked.",
+                "System",
+                "/caregiver/dashboard",
+                cancellationToken);
+        }
+        else if (link.Caregiver?.UserId == revokerIdStr && link.Patient?.UserId != null)
+        {
+            await _notificationService.SendNotificationAsync(
+                link.Patient.UserId,
+                "Link Revoked",
+                $"{link.Caregiver.User?.FullName ?? "The caregiver"} is no longer your caregiver.",
+                "System",
+                "/patient/dashboard",
+                cancellationToken);
+        }
 
         return CaregiverServiceResult<CaregiverPatientLinkResponse>.Success(MapLinkResponse(link));
     }
@@ -413,6 +492,26 @@ public sealed class CaregiverService : ICaregiverService
         // --- Upcoming 5 scheduled doses ---
         var upcomingDoses = await BuildUpcomingDosesAsync(patientId, today, cancellationToken);
 
+        // --- Upcoming consultations ---
+        var upcomingAppointments = await _db.Consultations
+            .Include(c => c.Doctor)
+                .ThenInclude(d => d.User)
+            .AsNoTracking()
+            .Where(c => c.PatientId == patientId && c.Status == "Scheduled" && c.ScheduledDateTime >= DateTime.UtcNow)
+            .OrderBy(c => c.ScheduledDateTime)
+            .Take(5)
+            .Select(c => new CaregiverAppointmentResponse
+            {
+                AppointmentId = c.ConsultationId,
+                DoctorFullName = c.Doctor.User.FullName,
+                DoctorSpecialization = c.Doctor.Specialization,
+                ScheduledDateTime = c.ScheduledDateTime,
+                AppointmentType = c.Type,
+                Status = c.Status,
+                ZoomMeetingUrl = c.ZoomMeetingUrl
+            })
+            .ToListAsync(cancellationToken);
+
         var dashboard = new CaregiverMonitoringDashboardResponse
         {
             PatientId          = patientId,
@@ -422,10 +521,12 @@ public sealed class CaregiverService : ICaregiverService
             ComplianceOverview = overview,
             MissedDoseAlerts   = missedAlerts,
             UpcomingDoses      = upcomingDoses,
+            UpcomingAppointments = upcomingAppointments
         };
 
         return CaregiverServiceResult<CaregiverMonitoringDashboardResponse>.Success(dashboard);
     }
+
 
     // ──────────────────────────────────────────────────────────────────────────
     // Private helpers
@@ -536,23 +637,23 @@ public sealed class CaregiverService : ICaregiverService
             .ToDictionary(g => g.Key, g => g.First().Status);
 
         var upcoming = new List<CaregiverUpcomingDoseResponse>();
-
+ 
         foreach (var med in activeMedications)
         {
             var medStart = med.StartDate > today ? med.StartDate : today;
             var medEnd   = med.EndDate.HasValue && med.EndDate.Value < lookahead
                            ? med.EndDate.Value : lookahead;
-
+ 
             foreach (var schedule in med.DoseSchedules.Where(s => s.IsActive))
             {
-                for (var d = medStart; d <= medEnd && upcoming.Count < UpcomingDoseCount; d = d.AddDays(1))
+                for (var d = medStart; d <= medEnd; d = d.AddDays(1))
                 {
                     if (schedule.DayOfWeek is not null && schedule.DayOfWeek != (int)d.DayOfWeek)
                         continue;
-
+ 
                     var key = new { DoseScheduleId = schedule.DoseScheduleId, ScheduledDate = d };
                     logLookup.TryGetValue(key, out var status);
-
+ 
                     upcoming.Add(new CaregiverUpcomingDoseResponse
                     {
                         DoseScheduleId = schedule.DoseScheduleId,
@@ -564,13 +665,9 @@ public sealed class CaregiverService : ICaregiverService
                         IntakeStatus   = status,
                     });
                 }
-
-                if (upcoming.Count >= UpcomingDoseCount) break;
             }
-
-            if (upcoming.Count >= UpcomingDoseCount) break;
         }
-
+ 
         return upcoming
             .OrderBy(u => u.ScheduledDate)
             .ThenBy(u => u.ScheduledTime)

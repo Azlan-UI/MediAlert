@@ -15,4 +15,7 @@ public sealed class CaregiverMonitoringDashboardResponse
   public List<CaregiverMissedDoseAlertResponse> MissedDoseAlerts { get; set; } = [];
 
   public List<CaregiverUpcomingDoseResponse> UpcomingDoses { get; set; } = [];
+
+  public List<CaregiverAppointmentResponse> UpcomingAppointments { get; set; } = [];
 }
+

@@ -51,6 +51,9 @@ public class ApplicationDbContext : IdentityDbContext<ApplicatioUser>
     public DbSet<BillingAuditLog> BillingAuditLogs => Set<BillingAuditLog>();
     public DbSet<HealthCondition> HealthConditions => Set<HealthCondition>();
     public DbSet<RefillReminder> RefillReminders => Set<RefillReminder>();
+    public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
+    public DbSet<Notification> Notifications => Set<Notification>();
+
     protected override void OnModelCreating(ModelBuilder builder)
     {
         base.OnModelCreating(builder);
@@ -75,7 +78,7 @@ public class ApplicationDbContext : IdentityDbContext<ApplicatioUser>
 
             entity.Property(u => u.CreatedDate)
                 .IsRequired()
-                .HasDefaultValueSql("NOW()");
+                .HasDefaultValueSql("GETUTCDATE()");
 
             entity.HasIndex(u => u.Role)
                 .HasDatabaseName("IX_Users_Role");
@@ -90,7 +93,7 @@ public class ApplicationDbContext : IdentityDbContext<ApplicatioUser>
             {
                 table.HasCheckConstraint(
                     "CK_Patients_ComplianceStreakDays_NonNegative",
-                    "\"ComplianceStreakDays\" >= 0");
+                    "ComplianceStreakDays >= 0");
             });
 
             entity.HasKey(p => p.PatientId);
@@ -110,7 +113,7 @@ public class ApplicationDbContext : IdentityDbContext<ApplicatioUser>
 
             entity.Property(p => p.CreatedAt)
                 .IsRequired()
-                .HasDefaultValueSql("NOW()");
+                .HasDefaultValueSql("GETUTCDATE()");
 
             entity.HasIndex(p => p.UserId)
                 .IsUnique()
@@ -135,7 +138,7 @@ public class ApplicationDbContext : IdentityDbContext<ApplicatioUser>
 
             entity.Property(hc => hc.CreatedAt)
                 .IsRequired()
-                .HasDefaultValueSql("NOW()");
+                .HasDefaultValueSql("GETUTCDATE()");
 
             entity.HasIndex(hc => hc.PatientId)
                 .HasDatabaseName("IX_HealthConditions_PatientId");
@@ -152,11 +155,11 @@ public class ApplicationDbContext : IdentityDbContext<ApplicatioUser>
             {
                 table.HasCheckConstraint(
                     "CK_Medications_FrequencyPerDay_Range",
-                    "\"FrequencyPerDay\" BETWEEN 1 AND 24");
+                    "FrequencyPerDay BETWEEN 1 AND 24");
 
                 table.HasCheckConstraint(
                     "CK_Medications_DateRange",
-                    "\"EndDate\" IS NULL OR \"EndDate\" >= \"StartDate\"");
+                    "EndDate IS NULL OR EndDate >= StartDate");
             });
 
             entity.HasKey(m => m.MedicationId);
@@ -185,7 +188,7 @@ public class ApplicationDbContext : IdentityDbContext<ApplicatioUser>
 
             entity.Property(m => m.CreatedAt)
                 .IsRequired()
-                .HasDefaultValueSql("NOW()");
+                .HasDefaultValueSql("GETUTCDATE()");
 
             entity.HasIndex(m => new { m.PatientId, m.IsActive })
                 .HasDatabaseName("IX_Medications_PatientId_IsActive");
@@ -202,7 +205,7 @@ public class ApplicationDbContext : IdentityDbContext<ApplicatioUser>
             {
                 table.HasCheckConstraint(
                     "CK_DoseSchedules_DayOfWeek_Range",
-                    "\"DayOfWeek\" IS NULL OR \"DayOfWeek\" BETWEEN 0 AND 6");
+                    "DayOfWeek IS NULL OR DayOfWeek BETWEEN 0 AND 6");
             });
 
             entity.HasKey(ds => ds.DoseScheduleId);
@@ -213,7 +216,7 @@ public class ApplicationDbContext : IdentityDbContext<ApplicatioUser>
 
             entity.Property(ds => ds.CreatedAt)
                 .IsRequired()
-                .HasDefaultValueSql("NOW()");
+                .HasDefaultValueSql("GETUTCDATE()");
 
             entity.HasIndex(ds => new { ds.MedicationId, ds.IsActive })
                 .HasDatabaseName("IX_DoseSchedules_MedicationId_IsActive");
@@ -230,7 +233,7 @@ public class ApplicationDbContext : IdentityDbContext<ApplicatioUser>
             {
                 table.HasCheckConstraint(
                     "CK_IntakeLogs_Status",
-                    $"\"Status\" IN ('{IntakeStatuses.Taken}', '{IntakeStatuses.Skipped}', '{IntakeStatuses.Missed}', '{IntakeStatuses.Delayed}')");
+                    $"Status IN ('{IntakeStatuses.Taken}', '{IntakeStatuses.Skipped}', '{IntakeStatuses.Missed}', '{IntakeStatuses.Delayed}')");
             });
 
             entity.HasKey(il => il.IntakeLogId);
@@ -247,7 +250,7 @@ public class ApplicationDbContext : IdentityDbContext<ApplicatioUser>
 
             entity.Property(il => il.LoggedAt)
                 .IsRequired()
-                .HasDefaultValueSql("NOW()");
+                .HasDefaultValueSql("GETUTCDATE()");
 
             entity.HasIndex(il => new { il.DoseScheduleId, il.ScheduledDate })
                 .IsUnique()
@@ -276,23 +279,23 @@ public class ApplicationDbContext : IdentityDbContext<ApplicatioUser>
             {
                 table.HasCheckConstraint(
                     "CK_ComplianceReports_DateRange",
-                    "\"PeriodEndDate\" >= \"PeriodStartDate\"");
+                    "PeriodEndDate >= PeriodStartDate");
 
                 table.HasCheckConstraint(
                     "CK_ComplianceReports_TotalScheduledDoses_NonNegative",
-                    "\"TotalScheduledDoses\" >= 0");
+                    "TotalScheduledDoses >= 0");
 
                 table.HasCheckConstraint(
                     "CK_ComplianceReports_DoseCounts_NonNegative",
-                    "\"TakenDoses\" >= 0 AND \"SkippedDoses\" >= 0 AND \"MissedDoses\" >= 0 AND \"DelayedDoses\" >= 0");
+                    "TakenDoses >= 0 AND SkippedDoses >= 0 AND MissedDoses >= 0 AND DelayedDoses >= 0");
 
                 table.HasCheckConstraint(
                     "CK_ComplianceReports_DoseCounts_NotOverTotal",
-                    "(\"TakenDoses\" + \"SkippedDoses\" + \"MissedDoses\" + \"DelayedDoses\") <= \"TotalScheduledDoses\"");
+                    "(TakenDoses + SkippedDoses + MissedDoses + DelayedDoses) <= TotalScheduledDoses");
 
                 table.HasCheckConstraint(
                     "CK_ComplianceReports_OverallCompliancePercentage_Range",
-                    "\"OverallCompliancePercentage\" BETWEEN 0 AND 100");
+                    "OverallCompliancePercentage BETWEEN 0 AND 100");
             });
 
             entity.HasKey(cr => cr.ComplianceReportId);
@@ -305,7 +308,7 @@ public class ApplicationDbContext : IdentityDbContext<ApplicatioUser>
 
             entity.Property(cr => cr.GeneratedAt)
                 .IsRequired()
-                .HasDefaultValueSql("NOW()");
+                .HasDefaultValueSql("GETUTCDATE()");
 
             entity.HasIndex(cr => new { cr.PatientId, cr.PeriodStartDate, cr.PeriodEndDate })
                 .IsUnique()
@@ -321,7 +324,7 @@ public class ApplicationDbContext : IdentityDbContext<ApplicatioUser>
             entity.HasKey(c => c.CaregiverId);
             entity.Property(c => c.UserId).IsRequired();
             entity.Property(c => c.PhoneNumber).HasMaxLength(20);
-            entity.Property(c => c.CreatedAt).IsRequired().HasDefaultValueSql("NOW()");
+            entity.Property(c => c.CreatedAt).IsRequired().HasDefaultValueSql("GETUTCDATE()");
             
             entity.HasIndex(c => c.UserId).IsUnique().HasDatabaseName("IX_Caregivers_UserId");
             
@@ -336,7 +339,13 @@ public class ApplicationDbContext : IdentityDbContext<ApplicatioUser>
             entity.Property(d => d.Specialization).IsRequired().HasMaxLength(100);
             entity.Property(d => d.Qualifications).IsRequired().HasMaxLength(200);
             entity.Property(d => d.VerificationStatus).IsRequired().HasMaxLength(20);
-            entity.Property(d => d.CreatedAt).IsRequired().HasDefaultValueSql("NOW()");
+            entity.Property(d => d.RejectionReason).HasMaxLength(500);
+            entity.Property(d => d.ClinicName).HasMaxLength(150);
+            entity.Property(d => d.ContactInfo).HasMaxLength(100);
+            entity.Property(d => d.Biography).HasMaxLength(1000);
+            entity.Property(d => d.ProfilePhotoUrl).HasMaxLength(500);
+            entity.Property(d => d.CreatedAt).IsRequired().HasDefaultValueSql("GETUTCDATE()");
+
             
             entity.HasIndex(d => d.UserId).IsUnique().HasDatabaseName("IX_Doctors_UserId");
             entity.HasIndex(d => d.LicenseNumber).IsUnique().HasDatabaseName("UX_Doctors_LicenseNumber");
@@ -348,7 +357,7 @@ public class ApplicationDbContext : IdentityDbContext<ApplicatioUser>
         {
             entity.HasKey(a => a.AdminId);
             entity.Property(a => a.UserId).IsRequired();
-            entity.Property(a => a.CreatedAt).IsRequired().HasDefaultValueSql("NOW()");
+            entity.Property(a => a.CreatedAt).IsRequired().HasDefaultValueSql("GETUTCDATE()");
             
             entity.HasIndex(a => a.UserId).IsUnique().HasDatabaseName("IX_Admins_UserId");
             
@@ -359,7 +368,7 @@ public class ApplicationDbContext : IdentityDbContext<ApplicatioUser>
         {
             entity.HasKey(l => l.CaregiverPatientLinkId);
             entity.Property(l => l.Status).IsRequired().HasMaxLength(20);
-            entity.Property(l => l.CreatedAt).IsRequired().HasDefaultValueSql("NOW()");
+            entity.Property(l => l.CreatedAt).IsRequired().HasDefaultValueSql("GETUTCDATE()");
             
             entity.HasIndex(l => new { l.CaregiverId, l.PatientId }).IsUnique().HasDatabaseName("UX_CaregiverPatientLinks_Caregiver_Patient");
             
@@ -370,7 +379,7 @@ public class ApplicationDbContext : IdentityDbContext<ApplicatioUser>
         builder.Entity<DoctorAvailability>(entity =>
         {
             entity.HasKey(a => a.DoctorAvailabilityId);
-            entity.Property(a => a.CreatedAt).IsRequired().HasDefaultValueSql("NOW()");
+            entity.Property(a => a.CreatedAt).IsRequired().HasDefaultValueSql("GETUTCDATE()");
             
             entity.HasIndex(a => new { a.DoctorId, a.DayOfWeek }).HasDatabaseName("IX_DoctorAvailabilities_Doctor_DayOfWeek");
             
@@ -381,7 +390,7 @@ public class ApplicationDbContext : IdentityDbContext<ApplicatioUser>
         {
             entity.HasKey(l => l.PatientDoctorLinkId);
             entity.Property(l => l.Status).IsRequired().HasMaxLength(20);
-            entity.Property(l => l.CreatedAt).IsRequired().HasDefaultValueSql("NOW()");
+            entity.Property(l => l.CreatedAt).IsRequired().HasDefaultValueSql("GETUTCDATE()");
             
             entity.HasIndex(l => new { l.PatientId, l.DoctorId }).IsUnique().HasDatabaseName("UX_PatientDoctorLinks_Patient_Doctor");
             
@@ -395,7 +404,7 @@ public class ApplicationDbContext : IdentityDbContext<ApplicatioUser>
             entity.Property(c => c.Type).IsRequired().HasMaxLength(50);
             entity.Property(c => c.Status).IsRequired().HasMaxLength(20);
             entity.Property(c => c.ZoomMeetingUrl).HasMaxLength(500);
-            entity.Property(c => c.CreatedAt).IsRequired().HasDefaultValueSql("NOW()");
+            entity.Property(c => c.CreatedAt).IsRequired().HasDefaultValueSql("GETUTCDATE()");
             
             entity.HasIndex(c => new { c.DoctorId, c.ScheduledDateTime }).HasDatabaseName("IX_Consultations_Doctor_ScheduledTime");
             
@@ -407,7 +416,7 @@ public class ApplicationDbContext : IdentityDbContext<ApplicatioUser>
         {
             entity.HasKey(n => n.ConsultationNoteId);
             entity.Property(n => n.ClinicalNotes).IsRequired();
-            entity.Property(n => n.CreatedAt).IsRequired().HasDefaultValueSql("NOW()");
+            entity.Property(n => n.CreatedAt).IsRequired().HasDefaultValueSql("GETUTCDATE()");
             
             entity.HasIndex(n => n.ConsultationId).IsUnique().HasDatabaseName("IX_ConsultationNotes_ConsultationId");
             
@@ -423,7 +432,7 @@ public class ApplicationDbContext : IdentityDbContext<ApplicatioUser>
             entity.Property(s => s.StripeSubscriptionId).HasMaxLength(150);
             entity.Property(s => s.StripePriceId).HasMaxLength(150);
             entity.Property(s => s.CancelAtPeriodEnd).IsRequired().HasDefaultValue(false);
-            entity.Property(s => s.CreatedAt).IsRequired().HasDefaultValueSql("NOW()");
+            entity.Property(s => s.CreatedAt).IsRequired().HasDefaultValueSql("GETUTCDATE()");
             
             entity.HasIndex(s => s.PatientId).HasDatabaseName("IX_Subscriptions_PatientId");
             entity.HasIndex(s => s.StripeCustomerId).HasDatabaseName("IX_Subscriptions_StripeCustomerId");
@@ -441,7 +450,7 @@ public class ApplicationDbContext : IdentityDbContext<ApplicatioUser>
             entity.Property(i => i.HostedInvoiceUrl).HasMaxLength(500);
             entity.Property(i => i.InvoicePdfUrl).HasMaxLength(500);
             entity.Property(i => i.AttemptCount).IsRequired().HasDefaultValue(0);
-            entity.Property(i => i.CreatedAt).IsRequired().HasDefaultValueSql("NOW()");
+            entity.Property(i => i.CreatedAt).IsRequired().HasDefaultValueSql("GETUTCDATE()");
             
             entity.HasIndex(i => i.SubscriptionId).HasDatabaseName("IX_Invoices_SubscriptionId");
             entity.HasIndex(i => i.StripeInvoiceId).IsUnique().HasDatabaseName("UX_Invoices_StripeInvoiceId");
@@ -453,7 +462,7 @@ public class ApplicationDbContext : IdentityDbContext<ApplicatioUser>
         {
             entity.HasKey(e => e.EventId);
             entity.Property(e => e.EventId).HasMaxLength(255);
-            entity.Property(e => e.ProcessedAt).IsRequired().HasDefaultValueSql("NOW()");
+            entity.Property(e => e.ProcessedAt).IsRequired().HasDefaultValueSql("GETUTCDATE()");
         });
 
         builder.Entity<BillingAuditLog>(entity =>
@@ -461,7 +470,7 @@ public class ApplicationDbContext : IdentityDbContext<ApplicatioUser>
             entity.HasKey(a => a.AuditId);
             entity.Property(a => a.Action).IsRequired().HasMaxLength(100);
             entity.Property(a => a.Details).HasMaxLength(1000);
-            entity.Property(a => a.CreatedAt).IsRequired().HasDefaultValueSql("NOW()");
+            entity.Property(a => a.CreatedAt).IsRequired().HasDefaultValueSql("GETUTCDATE()");
 
             entity.HasIndex(a => a.PatientId).HasDatabaseName("IX_BillingAuditLogs_PatientId");
 
@@ -472,7 +481,7 @@ public class ApplicationDbContext : IdentityDbContext<ApplicatioUser>
         {
             entity.HasKey(r => r.ReminderId);
             entity.Property(r => r.Status).IsRequired().HasMaxLength(20);
-            entity.Property(r => r.CreatedAt).IsRequired().HasDefaultValueSql("NOW()");
+            entity.Property(r => r.CreatedAt).IsRequired().HasDefaultValueSql("GETUTCDATE()");
 
             entity.HasIndex(r => new { r.PatientId, r.Status }).HasDatabaseName("IX_RefillReminders_Patient_Status");
 
@@ -480,5 +489,33 @@ public class ApplicationDbContext : IdentityDbContext<ApplicatioUser>
             entity.HasOne(r => r.Medication).WithMany().HasForeignKey(r => r.MedicationId).OnDelete(DeleteBehavior.Restrict);
         });
 
+        builder.Entity<AuditLog>(entity =>
+        {
+            entity.HasKey(a => a.AuditLogId);
+            entity.Property(a => a.UserId).IsRequired().HasMaxLength(150);
+            entity.Property(a => a.Action).IsRequired().HasMaxLength(100);
+            entity.Property(a => a.Details).IsRequired().HasMaxLength(2000);
+            entity.Property(a => a.CreatedAt).IsRequired().HasDefaultValueSql("GETUTCDATE()");
+        });
+
+
+        builder.Entity<Notification>(entity =>
+        {
+            entity.HasKey(n => n.NotificationId);
+            entity.Property(n => n.UserId).IsRequired().HasMaxLength(450);
+            entity.Property(n => n.Title).IsRequired().HasMaxLength(150);
+            entity.Property(n => n.Message).IsRequired().HasMaxLength(1000);
+            entity.Property(n => n.Type).IsRequired().HasMaxLength(50);
+            entity.Property(n => n.ActionUrl).HasMaxLength(500);
+            entity.Property(n => n.IsRead).IsRequired().HasDefaultValue(false);
+            entity.Property(n => n.CreatedAt).IsRequired().HasDefaultValueSql("GETUTCDATE()");
+
+            entity.HasIndex(n => new { n.UserId, n.IsRead }).HasDatabaseName("IX_Notifications_UserId_IsRead");
+
+            entity.HasOne(n => n.User)
+                  .WithMany()
+                  .HasForeignKey(n => n.UserId)
+                  .OnDelete(DeleteBehavior.Cascade);
+        });
     }
 }

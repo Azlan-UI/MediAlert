@@ -178,7 +178,10 @@ public sealed class ComplianceReportPdfExportService : IPdfExportService
                                        trend.CompliancePercentage >= 50m ? Colors.Orange.Medium : Colors.Red.Medium;
 
                         // Draw the filled part
-                        row.RelativeItem(widthPercentage).Height(10).Background(barColor);
+                        if (widthPercentage > 0f)
+                        {
+                            row.RelativeItem(widthPercentage).Height(10).Background(barColor);
+                        }
                         
                         // Draw the empty part
                         if (widthPercentage < 1f)

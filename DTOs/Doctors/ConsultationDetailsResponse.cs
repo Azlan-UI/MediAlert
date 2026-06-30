@@ -22,6 +22,8 @@ public sealed class ConsultationDetailsResponse
 
   public DateTime ScheduledTime { get; set; }
 
+  public string Type { get; set; } = string.Empty;
+
   public int DurationMinutes { get; set; }
 
   public string? ZoomMeetingId { get; set; }

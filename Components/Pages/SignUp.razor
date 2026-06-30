@@ -41,6 +41,30 @@
                 <ValidationMessage For="() => registerModel.Role" />
             </div>
 
+            @if (registerModel.Role == UserRoles.Doctor)
+            {
+                <div class="field-group">
+                    <label for="license">License Number</label>
+                    <InputText id="license" class="form-control" @bind-Value="registerModel.LicenseNumber" />
+                    <ValidationMessage For="() => registerModel.LicenseNumber" />
+                </div>
+                <div class="field-group">
+                    <label for="spec">Specialization</label>
+                    <InputText id="spec" class="form-control" @bind-Value="registerModel.Specialization" />
+                    <ValidationMessage For="() => registerModel.Specialization" />
+                </div>
+                <div class="field-group">
+                    <label for="qualifications">Qualifications</label>
+                    <InputText id="qualifications" class="form-control" @bind-Value="registerModel.Qualifications" />
+                    <ValidationMessage For="() => registerModel.Qualifications" />
+                </div>
+                <div class="field-group">
+                    <label for="yoe">Years of Experience</label>
+                    <InputNumber id="yoe" class="form-control" @bind-Value="registerModel.YearsOfExperience" />
+                    <ValidationMessage For="() => registerModel.YearsOfExperience" />
+                </div>
+            }
+
             <div class="field-group">
                 <label for="password">Password</label>
                 <InputText id="password" type="password" class="form-control" @bind-Value="registerModel.Password" autocomplete="new-password" />

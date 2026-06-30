@@ -1,5 +1,6 @@
 using MediAlert.Repositories.Billing;
 using MediAlert.Repositories.Billing.Interfaces;
+using MediAlert.Services.Notifications;
 using MediAlert.Repositories.Caregiver;
 using MediAlert.Repositories.Caregiver.Interfaces;
 using MediAlert.Repositories.Doctors;
@@ -25,6 +26,7 @@ public static class ServiceCollectionExtensions
     {
         services.AddScoped<IAppointmentService, AppointmentService>();
         services.AddScoped<IDoctorService, DoctorService>();
+        services.AddHttpClient<IZoomApiService, ZoomApiService>();
         services.AddScoped<IDoctorRepository, DoctorRepository>();
         services.AddScoped<ICaregiverService, CaregiverService>();
         services.AddScoped<ICaregiverRepository, CaregiverRepository>();
@@ -36,6 +38,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IStatisticsEngine, StatisticsEngine>();
         services.AddScoped<MediAlert.Services.HealthProfile.Interfaces.IHealthProfileService, MediAlert.Services.HealthProfile.HealthProfileService>();
         services.AddScoped<MediAlert.Services.Admin.Interfaces.IAdminService, MediAlert.Services.Admin.AdminService>();
+        services.AddScoped<IEmailService, SmtpEmailService>();
 
         return services;
     }

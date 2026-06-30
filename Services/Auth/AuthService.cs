@@ -2,6 +2,7 @@ using MediAlert.Data;
 using MediAlert.DTOs.Auth;
 using MediAlert.Models;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
 
 namespace MediAlert.Services.Auth;
 
@@ -84,8 +85,28 @@ public sealed class AuthService : IAuthService
         }
         else if (request.Role == Constants.UserRoles.Doctor)
         {
-            _db.Doctors.Add(new MediAlert.Models.Doctor { UserId = user.Id, Specialization = "General", Qualifications = "N/A" });
+            if (string.IsNullOrWhiteSpace(request.LicenseNumber) || string.IsNullOrWhiteSpace(request.Specialization) || string.IsNullOrWhiteSpace(request.Qualifications))
+            {
+                throw new InvalidOperationException("Doctors must provide a license number, specialization, and qualifications.");
+            }
+
+            // Uniqueness validation of license number
+            var licenseExists = await _db.Doctors.AnyAsync(d => d.LicenseNumber == request.LicenseNumber.Trim());
+            if (licenseExists)
+            {
+                throw new InvalidOperationException("License number already registered.");
+            }
+
+            _db.Doctors.Add(new MediAlert.Models.Doctor 
+            { 
+                UserId = user.Id, 
+                LicenseNumber = request.LicenseNumber.Trim(),
+                Specialization = request.Specialization, 
+                Qualifications = request.Qualifications,
+                YearsOfExperience = request.YearsOfExperience ?? 0
+            });
         }
+
         await _db.SaveChangesAsync();
 
         // Add user to their role if roles are managed by Identity
@@ -99,6 +120,35 @@ public sealed class AuthService : IAuthService
             {
                 // If role doesn't exist yet, ignore or handle appropriately
             }
+        }
+    }
+
+    public async Task<string> GeneratePasswordResetTokenAsync(string email)
+    {
+        var user = await _userManager.FindByEmailAsync(email);
+        if (user is null)
+        {
+            // Do not reveal that the user does not exist
+            return string.Empty;
+        }
+
+        var token = await _userManager.GeneratePasswordResetTokenAsync(user);
+        return token;
+    }
+
+    public async Task ResetPasswordAsync(string email, string token, string newPassword)
+    {
+        var user = await _userManager.FindByEmailAsync(email);
+        if (user is null)
+        {
+            throw new InvalidOperationException("Invalid request.");
+        }
+
+        var result = await _userManager.ResetPasswordAsync(user, token, newPassword);
+        if (!result.Succeeded)
+        {
+            var errors = string.Join(", ", result.Errors.Select(e => e.Description));
+            throw new InvalidOperationException($"Password reset failed: {errors}");
         }
     }
 }

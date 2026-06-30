@@ -11,46 +11,69 @@ using System.Security.Claims;
 namespace MediAlert.Controllers;
 
 [ApiController]
-[Authorize(Roles = UserRoles.Patient)]
+[Authorize]
 [Route("api/patient/medicines")]
 [Produces("application/json")]
 public class PatientMedicinesController : ControllerBase
 {
     private readonly ApplicationDbContext _dbContext;
     private readonly ILogger<PatientMedicinesController> _logger;
+    private readonly MediAlert.Services.Notifications.INotificationService _notificationService;
 
     public PatientMedicinesController(
         ApplicationDbContext dbContext,
-        ILogger<PatientMedicinesController> logger)
+        ILogger<PatientMedicinesController> logger,
+        MediAlert.Services.Notifications.INotificationService notificationService)
     {
         _dbContext = dbContext;
         _logger = logger;
+        _notificationService = notificationService;
     }
 
     [HttpGet]
     [ProducesResponseType(typeof(PatientMedicationListResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(PatientMedicationErrorResponse), StatusCodes.Status401Unauthorized)]
-    public async Task<IActionResult> GetMedicines(CancellationToken cancellationToken)
+    public async Task<IActionResult> GetMedicines(CancellationToken cancellationToken, [FromQuery] Guid? patientId = null)
     {
-        var patient = await GetOrCreateCurrentPatientAsync(cancellationToken);
-        if (patient is null)
+        Guid targetPatientId;
+        
+        if (User.IsInRole(UserRoles.Doctor))
         {
-            return Unauthorized(new PatientMedicationErrorResponse
+            if (patientId == null) return BadRequest(new PatientMedicationErrorResponse { Message = "patientId is required for doctors." });
+            
+            var doctorUserId = GetUserId();
+            var doctor = await _dbContext.Doctors.FirstOrDefaultAsync(d => d.UserId == doctorUserId.ToString(), cancellationToken);
+            if (doctor == null) return Unauthorized();
+            
+            var hasLink = await _dbContext.PatientDoctorLinks.AnyAsync(l => l.PatientId == patientId && l.DoctorId == doctor.DoctorId, cancellationToken);
+            if (!hasLink) return Forbid();
+            
+            targetPatientId = patientId.Value;
+        }
+        else
+        {
+            var patient = await GetOrCreateCurrentPatientAsync(cancellationToken);
+            if (patient is null)
             {
-                Message = "Unable to resolve the current patient from the JWT token.",
-            });
+                return Unauthorized(new PatientMedicationErrorResponse
+                {
+                    Message = "Unable to resolve the current patient from the JWT token.",
+                });
+            }
+            targetPatientId = patient.PatientId;
         }
 
-        var medicines = await LoadMedicineResponsesAsync(patient.PatientId, cancellationToken);
+        var medicines = await LoadMedicineResponsesAsync(targetPatientId, cancellationToken);
 
         return Ok(new PatientMedicationListResponse
         {
-            PatientId = patient.PatientId,
+            PatientId = targetPatientId,
             Medicines = medicines,
         });
     }
 
     [HttpPost]
+    [Authorize(Roles = UserRoles.Patient)]
     [ProducesResponseType(typeof(PatientMedicationResponse), StatusCodes.Status201Created)]
     [ProducesResponseType(typeof(PatientMedicationErrorResponse), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(PatientMedicationErrorResponse), StatusCodes.Status401Unauthorized)]
@@ -119,6 +142,27 @@ public class PatientMedicinesController : ControllerBase
             medication.MedicationId,
             medication.DrugName);
 
+        // Notify caregivers
+        var caregiverUserIds = await _dbContext.CaregiverPatientLinks
+            .Include(l => l.Caregiver)
+            .Where(l => l.PatientId == patient.PatientId && l.Status == LinkStatuses.Approved)
+            .Select(l => l.Caregiver.UserId)
+            .ToListAsync(cancellationToken);
+
+        foreach (var caregiverUserId in caregiverUserIds)
+        {
+            if (!string.IsNullOrEmpty(caregiverUserId))
+            {
+                await _notificationService.SendNotificationAsync(
+                    caregiverUserId,
+                    "Medication Added",
+                    $"{patient.User?.FullName ?? "Your patient"} added a new medication: {medication.DrugName}.",
+                    "Medication",
+                    "/caregiver/dashboard",
+                    cancellationToken);
+            }
+        }
+
         return StatusCode(StatusCodes.Status201Created, MapMedication(medication));
     }
 
@@ -134,6 +178,7 @@ public class PatientMedicinesController : ControllerBase
         }
 
         var patient = await _dbContext.Patients
+            .Include(p => p.User)
             .FirstOrDefaultAsync(p => p.UserId == userId.ToString(), cancellationToken);
 
         if (patient is not null)
@@ -204,6 +249,7 @@ public class PatientMedicinesController : ControllerBase
         };
 
     [HttpPut("{medicationId:guid}")]
+    [Authorize(Roles = UserRoles.Patient)]
     [ProducesResponseType(typeof(PatientMedicationResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(PatientMedicationErrorResponse), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(PatientMedicationErrorResponse), StatusCodes.Status401Unauthorized)]
@@ -332,11 +378,34 @@ public class PatientMedicinesController : ControllerBase
             }
 
             _logger.LogInformation("Patient {PatientId} successfully updated medicine {MedicationId} ({DrugName}).", patient.PatientId, medication.MedicationId, medication.DrugName);
+
+            // Notify caregivers
+            var caregiverUserIds = await _dbContext.CaregiverPatientLinks
+                .Include(l => l.Caregiver)
+                .Where(l => l.PatientId == patient.PatientId && l.Status == LinkStatuses.Approved)
+                .Select(l => l.Caregiver.UserId)
+                .ToListAsync(cancellationToken);
+
+            foreach (var caregiverUserId in caregiverUserIds)
+            {
+                if (!string.IsNullOrEmpty(caregiverUserId))
+                {
+                    await _notificationService.SendNotificationAsync(
+                        caregiverUserId,
+                        "Medication Updated",
+                        $"{patient.User?.FullName ?? "Your patient"} updated medication: {medication.DrugName}.",
+                        "Medication",
+                        "/caregiver/dashboard",
+                        cancellationToken);
+                }
+            }
+
             return Ok(MapMedication(medication));
         });
     }
 
     [HttpDelete("{medicationId:guid}")]
+    [Authorize(Roles = UserRoles.Patient)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(typeof(PatientMedicationErrorResponse), StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(typeof(PatientMedicationErrorResponse), StatusCodes.Status404NotFound)]
@@ -349,10 +418,10 @@ public class PatientMedicinesController : ControllerBase
         var strategy = _dbContext.Database.CreateExecutionStrategy();
         return await strategy.ExecuteAsync<IActionResult>(async () =>
         {
-            var medicationExists = await _dbContext.Medications
-                .AnyAsync(m => m.PatientId == patient.PatientId && m.MedicationId == medicationId, cancellationToken);
+            var medication = await _dbContext.Medications
+                .FirstOrDefaultAsync(m => m.PatientId == patient.PatientId && m.MedicationId == medicationId, cancellationToken);
 
-            if (!medicationExists) return NotFound();
+            if (medication == null) return NotFound();
 
             try
             {
@@ -381,6 +450,28 @@ public class PatientMedicinesController : ControllerBase
             }
 
             _logger.LogInformation("Patient {PatientId} successfully deactivated medicine {MedicationId}.", patient.PatientId, medicationId);
+
+            // Notify caregivers
+            var caregiverUserIds = await _dbContext.CaregiverPatientLinks
+                .Include(l => l.Caregiver)
+                .Where(l => l.PatientId == patient.PatientId && l.Status == LinkStatuses.Approved)
+                .Select(l => l.Caregiver.UserId)
+                .ToListAsync(cancellationToken);
+
+            foreach (var caregiverUserId in caregiverUserIds)
+            {
+                if (!string.IsNullOrEmpty(caregiverUserId))
+                {
+                    await _notificationService.SendNotificationAsync(
+                        caregiverUserId,
+                        "Medication Removed",
+                        $"{patient.User?.FullName ?? "Your patient"} stopped/removed medication: {medication.DrugName}.",
+                        "Medication",
+                        "/caregiver/dashboard",
+                        cancellationToken);
+                }
+            }
+
             return NoContent();
         });
     }

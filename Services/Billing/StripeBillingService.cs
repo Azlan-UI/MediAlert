@@ -16,9 +16,10 @@ using SubStatus = MediAlert.Constants.SubscriptionStatuses;
 
 namespace MediAlert.Services.Billing;
 
-public sealed class StripeBillingService : IStripeBillingService
+public sealed partial class StripeBillingService : IStripeBillingService
 {
     private const string MetadataPatientId = "patientId";
+    private const string MetadataDoctorId = "doctorId";
     private const string MetadataTier = "tier";
 
     private readonly ApplicationDbContext _db;
@@ -41,8 +42,8 @@ public sealed class StripeBillingService : IStripeBillingService
         CreateSubscriptionCheckoutRequest request,
         CancellationToken cancellationToken = default)
     {
-        var patient = await GetPatientAsync(patientId, cancellationToken);
-        if (patient is null)
+        var user = await GetBillingUserAsync(patientId, cancellationToken);
+        if (user is null)
         {
             return Failure<CheckoutSessionResponse>(BillingErrorCodes.PatientNotFound, "Patient profile was not found.", StatusCodes.Status404NotFound);
         }
@@ -64,14 +65,14 @@ public sealed class StripeBillingService : IStripeBillingService
             return Failure<CheckoutSessionResponse>(BillingErrorCodes.InvalidRequest, "Stripe checkout configuration is incomplete.", StatusCodes.Status500InternalServerError);
         }
 
-        var current = await EnsureLocalSubscriptionAsync(patient, cancellationToken);
+        var current = await EnsureLocalSubscriptionAsync(user, cancellationToken);
         if (HasActivePremiumState(current) && current.Tier.Equals(request.Tier, StringComparison.OrdinalIgnoreCase))
         {
             return Failure<CheckoutSessionResponse>(BillingErrorCodes.ActiveSubscriptionExists, "An active premium subscription already exists.", StatusCodes.Status409Conflict);
         }
 
         StripeConfiguration.ApiKey = _settings.SecretKey;
-        var stripeCustomerId = await EnsureStripeCustomerAsync(patient, current, cancellationToken);
+        var stripeCustomerId = await EnsureStripeCustomerAsync(user, current, cancellationToken);
 
         current.Tier = request.Tier;
         current.Status = SubStatus.Pending;
@@ -83,7 +84,7 @@ public sealed class StripeBillingService : IStripeBillingService
         {
             Mode = "subscription",
             Customer = stripeCustomerId,
-            ClientReferenceId = patient.PatientId.ToString(),
+            ClientReferenceId = user.PrimaryId.ToString(),
             SuccessUrl = successUrl,
             CancelUrl = cancelUrl,
             AllowPromotionCodes = true,
@@ -96,17 +97,17 @@ public sealed class StripeBillingService : IStripeBillingService
                     Quantity = 1
                 }
             ],
-            Metadata = BuildStripeMetadata(patient.PatientId, request.Tier),
+            Metadata = BuildStripeMetadata(user.PrimaryId, request.Tier),
             SubscriptionData = new SessionSubscriptionDataOptions
             {
-                Metadata = BuildStripeMetadata(patient.PatientId, request.Tier)
+                Metadata = BuildStripeMetadata(user.PrimaryId, request.Tier)
             }
         };
 
         try
         {
             var session = await new SessionService().CreateAsync(options, cancellationToken: cancellationToken);
-            LogAudit(patient.PatientId, "CheckoutStarted", $"Started checkout session {session.Id} for {request.Tier}.");
+            LogAudit(user.PrimaryId, null, "SubscriptionCreated", $"Stripe Checkout session {session.Id} completed successfully.");
             await _db.SaveChangesAsync(cancellationToken);
 
             return BillingServiceResult<CheckoutSessionResponse>.Success(new CheckoutSessionResponse
@@ -192,8 +193,8 @@ public sealed class StripeBillingService : IStripeBillingService
             return Failure<SubscriptionResponse>(BillingErrorCodes.InvalidRequest, "A paid subscription tier is required.");
         }
 
-        var patient = await GetPatientAsync(patientId, cancellationToken);
-        if (patient is null)
+        var user = await GetBillingUserAsync(patientId, cancellationToken);
+        if (user is null)
         {
             return Failure<SubscriptionResponse>(BillingErrorCodes.PatientNotFound, "Patient profile was not found.", StatusCodes.Status404NotFound);
         }
@@ -203,7 +204,7 @@ public sealed class StripeBillingService : IStripeBillingService
             return Failure<SubscriptionResponse>(BillingErrorCodes.InvalidRequest, $"Stripe price ID is not configured for the {request.NewTier} tier.", StatusCodes.Status500InternalServerError);
         }
 
-        var subscription = await EnsureLocalSubscriptionAsync(patient, cancellationToken);
+        var subscription = await EnsureLocalSubscriptionAsync(user, cancellationToken);
         if (string.IsNullOrWhiteSpace(subscription.StripeSubscriptionId))
         {
             return Failure<SubscriptionResponse>(BillingErrorCodes.NoActiveSubscription, "Start a Stripe Checkout session to upgrade from Free to Premium.", StatusCodes.Status409Conflict);
@@ -237,7 +238,7 @@ public sealed class StripeBillingService : IStripeBillingService
                             Price = priceId
                         }
                     ],
-                    Metadata = BuildStripeMetadata(patient.PatientId, request.NewTier),
+                    Metadata = BuildStripeMetadata(user.PrimaryId, request.NewTier),
                     ProrationBehavior = "create_prorations"
                 },
                 cancellationToken: cancellationToken);
@@ -245,7 +246,7 @@ public sealed class StripeBillingService : IStripeBillingService
             ApplySubscriptionState(subscription, request.NewTier, MapStripeSubscriptionStatus(updated.Status), priceId, null);
             subscription.CancelAtPeriodEnd = false;
             subscription.CancelledAt = null;
-            LogAudit(patient.PatientId, "SubscriptionUpgraded", $"Subscription upgraded to {request.NewTier}.");
+            LogAudit(user.PrimaryId, null, "SubscriptionUpgraded", $"Subscription upgraded to {request.NewTier}.");
             await _db.SaveChangesAsync(cancellationToken);
 
             return BillingServiceResult<SubscriptionResponse>.Success(MapSubscription(subscription));
@@ -270,16 +271,16 @@ public sealed class StripeBillingService : IStripeBillingService
         Guid patientId,
         CancellationToken cancellationToken = default)
     {
-        var patient = await GetPatientAsync(patientId, cancellationToken);
-        if (patient is null)
+        var user = await GetBillingUserAsync(patientId, cancellationToken);
+        if (user is null)
         {
             return Failure<SubscriptionResponse>(BillingErrorCodes.PatientNotFound, "Patient profile was not found.", StatusCodes.Status404NotFound);
         }
 
-        var subscription = await GetLatestSubscriptionForPatientAsync(patient.PatientId, cancellationToken);
+        var subscription = await GetLatestSubscriptionForUserAsync(user, cancellationToken);
         if (subscription is null || subscription.Tier == SubscriptionTiers.Free)
         {
-            subscription = await EnsureLocalSubscriptionAsync(patient, cancellationToken);
+            subscription = await EnsureLocalSubscriptionAsync(user, cancellationToken);
             subscription.Tier = SubscriptionTiers.Free;
             subscription.Status = SubStatus.Free;
             await _db.SaveChangesAsync(cancellationToken);
@@ -295,7 +296,7 @@ public sealed class StripeBillingService : IStripeBillingService
             }
 
             MarkFree(subscription, SubStatus.Free);
-            LogAudit(patient.PatientId, "SubscriptionDowngraded", "Subscription downgraded to Free.");
+            LogAudit(user.PrimaryId, null, "SubscriptionDowngraded", "Subscription downgraded to Free tier.");
             await _db.SaveChangesAsync(cancellationToken);
 
             return BillingServiceResult<SubscriptionResponse>.Success(MapSubscription(subscription));
@@ -310,13 +311,13 @@ public sealed class StripeBillingService : IStripeBillingService
         Guid patientId,
         CancellationToken cancellationToken = default)
     {
-        var patient = await GetPatientAsync(patientId, cancellationToken);
-        if (patient is null)
+        var user = await GetBillingUserAsync(patientId, cancellationToken);
+        if (user is null)
         {
             return Failure<SubscriptionResponse>(BillingErrorCodes.PatientNotFound, "Patient profile was not found.", StatusCodes.Status404NotFound);
         }
 
-        var subscription = await GetLatestSubscriptionForPatientAsync(patient.PatientId, cancellationToken);
+        var subscription = await GetLatestSubscriptionForUserAsync(user, cancellationToken);
         if (subscription is null || string.IsNullOrWhiteSpace(subscription.StripeSubscriptionId))
         {
             return Failure<SubscriptionResponse>(BillingErrorCodes.NoActiveSubscription, "No Stripe subscription is available to reactivate.", StatusCodes.Status404NotFound);
@@ -330,14 +331,14 @@ public sealed class StripeBillingService : IStripeBillingService
                 new SubscriptionUpdateOptions
                 {
                     CancelAtPeriodEnd = false,
-                    Metadata = BuildStripeMetadata(patient.PatientId, SubscriptionTiers.Premium)
+                    Metadata = BuildStripeMetadata(user.PrimaryId, SubscriptionTiers.Premium)
                 },
                 cancellationToken: cancellationToken);
 
             ApplySubscriptionState(subscription, SubscriptionTiers.Premium, MapStripeSubscriptionStatus(updated.Status), subscription.StripePriceId, subscription.CurrentPeriodEnd);
             subscription.CancelAtPeriodEnd = false;
             subscription.CancelledAt = null;
-            LogAudit(patient.PatientId, "SubscriptionReactivated", $"Reactivated Stripe subscription {subscription.StripeSubscriptionId}.");
+            LogAudit(user.PrimaryId, null, "SubscriptionReactivated", $"Reactivated Stripe subscription {subscription.StripeSubscriptionId}.");
             await _db.SaveChangesAsync(cancellationToken);
 
             return BillingServiceResult<SubscriptionResponse>.Success(MapSubscription(subscription));
@@ -353,14 +354,14 @@ public sealed class StripeBillingService : IStripeBillingService
         CancelSubscriptionRequest? request = null,
         CancellationToken cancellationToken = default)
     {
-        var patient = await GetPatientAsync(patientId, cancellationToken);
-        if (patient is null)
+        var user = await GetBillingUserAsync(patientId, cancellationToken);
+        if (user is null)
         {
             return Failure<bool>(BillingErrorCodes.PatientNotFound, "Patient profile was not found.", StatusCodes.Status404NotFound);
         }
 
         request ??= new CancelSubscriptionRequest();
-        var subscription = await GetLatestSubscriptionForPatientAsync(patient.PatientId, cancellationToken);
+        var subscription = await GetLatestSubscriptionForUserAsync(user, cancellationToken);
         if (subscription is null || subscription.Tier == SubscriptionTiers.Free)
         {
             return Failure<bool>(BillingErrorCodes.NoActiveSubscription, "No premium subscription found.", StatusCodes.Status404NotFound);
@@ -380,7 +381,7 @@ public sealed class StripeBillingService : IStripeBillingService
                         new SubscriptionUpdateOptions
                         {
                             CancelAtPeriodEnd = true,
-                            Metadata = BuildStripeMetadata(patient.PatientId, subscription.Tier)
+                            Metadata = BuildStripeMetadata(user.PrimaryId, subscription.Tier)
                         },
                         cancellationToken: cancellationToken);
 
@@ -400,7 +401,7 @@ public sealed class StripeBillingService : IStripeBillingService
                 MarkFree(subscription, SubStatus.Cancelled);
             }
 
-            LogAudit(patient.PatientId, request.CancelAtPeriodEnd ? "SubscriptionCancelScheduled" : "SubscriptionCancelled", request.Reason ?? "Cancellation requested.");
+            LogAudit(user.PrimaryId, null, request.CancelAtPeriodEnd ? "SubscriptionCancelScheduled" : "SubscriptionCancelled", request.Reason ?? "Cancellation requested.");
             await _db.SaveChangesAsync(cancellationToken);
             return BillingServiceResult<bool>.Success(true);
         }
@@ -422,22 +423,22 @@ public sealed class StripeBillingService : IStripeBillingService
         Guid patientId,
         CancellationToken cancellationToken = default)
     {
-        var patient = await GetPatientAsync(patientId, cancellationToken);
-        if (patient is null)
+        var user = await GetBillingUserAsync(patientId, cancellationToken);
+        if (user is null)
         {
             return Failure<SubscriptionDetailsResponse>(BillingErrorCodes.PatientNotFound, "Patient profile was not found.", StatusCodes.Status404NotFound);
         }
 
-        var subscription = await EnsureLocalSubscriptionAsync(patient, cancellationToken);
+        var subscription = await EnsureLocalSubscriptionAsync(user, cancellationToken);
         await ExpireIfNeededAsync(subscription, cancellationToken);
 
         var invoices = await GetInvoiceSummariesAsync(subscription.SubscriptionId, cancellationToken);
         return BillingServiceResult<SubscriptionDetailsResponse>.Success(new SubscriptionDetailsResponse
         {
             SubscriptionId = subscription.SubscriptionId,
-            UserId = patient.UserId,
-            UserFullName = patient.User.FullName,
-            UserEmail = patient.User.Email ?? string.Empty,
+            UserId = user.UserId.ToString(),
+            UserFullName = user.FullName,
+            UserEmail = user.Email ?? string.Empty,
             Tier = subscription.Tier,
             Status = subscription.Status,
             StripeCustomerId = subscription.StripeCustomerId,
@@ -456,37 +457,71 @@ public sealed class StripeBillingService : IStripeBillingService
         Guid patientId,
         CancellationToken cancellationToken = default)
     {
-        var patient = await GetPatientAsync(patientId, cancellationToken);
-        if (patient is null)
+        var user = await GetBillingUserAsync(patientId, cancellationToken);
+        if (user is null)
         {
             return Failure<IReadOnlyList<InvoiceSummaryResponse>>(BillingErrorCodes.PatientNotFound, "Patient profile was not found.", StatusCodes.Status404NotFound);
         }
 
+        var subscription = await GetLatestSubscriptionForUserAsync(user, cancellationToken);
+        if (subscription != null && !string.IsNullOrWhiteSpace(subscription.StripeCustomerId))
+        {
+            try
+            {
+                StripeConfiguration.ApiKey = _settings.SecretKey;
+                var invoiceService = new Stripe.InvoiceService();
+                var stripeInvoices = await invoiceService.ListAsync(new InvoiceListOptions
+                {
+                    Customer = subscription.StripeCustomerId,
+                    Limit = 20
+                }, cancellationToken: cancellationToken);
+
+                var invoices = stripeInvoices.Data.Select(i => new InvoiceSummaryResponse
+                {
+                    InvoiceId = subscription.SubscriptionId,
+                    SubscriptionId = subscription.SubscriptionId,
+                    Amount = i.AmountDue / 100m,
+                    Currency = i.Currency.ToUpperInvariant(),
+                    Status = i.Status,
+                    DueDate = DateOnly.FromDateTime(i.DueDate ?? i.Created),
+                    PaidDate = i.Status == "paid" && i.StatusTransitions?.PaidAt != null 
+                        ? DateOnly.FromDateTime(i.StatusTransitions.PaidAt.Value) 
+                        : (i.Status == "paid" ? DateOnly.FromDateTime(i.Created) : null)
+                }).ToList();
+
+                return BillingServiceResult<IReadOnlyList<InvoiceSummaryResponse>>.Success(invoices);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Failed to fetch invoices from Stripe.");
+            }
+        }
+
         var subscriptionIds = await _db.Subscriptions
             .AsNoTracking()
-            .Where(s => s.PatientId == patient.PatientId)
+            .Where(s => (user.PatientId != null && s.PatientId == user.PatientId) || (user.DoctorId != null && s.DoctorId == user.DoctorId))
             .Select(s => s.SubscriptionId)
             .ToListAsync(cancellationToken);
 
-        var invoices = await _db.Invoices
+        var localInvoices = await _db.Invoices
             .AsNoTracking()
             .Where(i => subscriptionIds.Contains(i.SubscriptionId))
             .OrderByDescending(i => i.CreatedAt)
             .Select(i => MapInvoiceSummary(i))
             .ToListAsync(cancellationToken);
 
-        return BillingServiceResult<IReadOnlyList<InvoiceSummaryResponse>>.Success(invoices);
+        return BillingServiceResult<IReadOnlyList<InvoiceSummaryResponse>>.Success(localInvoices);
     }
 
     public async Task<bool> HasPremiumAccessAsync(Guid patientId, CancellationToken cancellationToken = default)
     {
-        var patient = await GetPatientAsync(patientId, cancellationToken);
-        if (patient is null)
+        var user = await GetBillingUserAsync(patientId, cancellationToken);
+        if (user is null)
         {
             return false;
         }
 
-        var subscription = await GetLatestSubscriptionForPatientAsync(patient.PatientId, cancellationToken);
+        var subscription = await GetLatestSubscriptionForUserAsync(user, cancellationToken);
         if (subscription is null)
         {
             return false;
@@ -506,10 +541,10 @@ public sealed class StripeBillingService : IStripeBillingService
         if (string.IsNullOrWhiteSpace(subscriptionId)
             || string.IsNullOrWhiteSpace(customerId)
             || string.IsNullOrWhiteSpace(clientReferenceId)
-            || !Guid.TryParse(clientReferenceId, out var patientId))
+            || !Guid.TryParse(clientReferenceId, out var userId))
         {
             _logger.LogWarning(
-                "Stripe checkout.session.completed event {EventId} could not be mapped. Customer: {CustomerId}. Subscription: {SubscriptionId}. PatientId: {PatientId}.",
+                "Stripe checkout.session.completed event {EventId} could not be mapped. Customer: {CustomerId}. Subscription: {SubscriptionId}. UserId: {UserId}.",
                 stripeEvent.Id,
                 customerId,
                 subscriptionId,
@@ -518,14 +553,19 @@ public sealed class StripeBillingService : IStripeBillingService
         }
 
         var tier = ExtractMetadataValue(raw, MetadataTier) ?? SubscriptionTiers.Premium;
-        var subscription = await GetLatestSubscriptionForPatientAsync(patientId, cancellationToken);
+        var isDoctor = ExtractMetadataValue(raw, MetadataDoctorId) != null;
+        var patientId = isDoctor ? (Guid?)null : userId;
+        var doctorId = isDoctor ? (Guid?)userId : null;
+
+        var subscription = await _db.Subscriptions.Where(s => s.PatientId == patientId && s.DoctorId == doctorId).OrderByDescending(s => s.CreatedAt).FirstOrDefaultAsync(cancellationToken);
         if (subscription is null)
         {
             _db.Subscriptions.Add(new LocalSubscription
             {
                 PatientId = patientId,
+                DoctorId = doctorId,
                 Tier = tier,
-            Status = SubStatus.Active,
+                Status = SubStatus.Active,
                 StripeCustomerId = customerId,
                 StripeSubscriptionId = subscriptionId,
                 CurrentPeriodEnd = null
@@ -540,8 +580,8 @@ public sealed class StripeBillingService : IStripeBillingService
             subscription.CancelledAt = null;
         }
 
-        LogAudit(patientId, "SubscriptionCreated", $"Checkout completed. Stripe subscription {subscriptionId}.");
-        _logger.LogInformation("Activated Premium subscription {StripeSubscriptionId} for patient {PatientId} from checkout completion.", subscriptionId, patientId);
+        LogAudit(patientId, doctorId, "SubscriptionCreated", $"Checkout completed. Stripe subscription {subscriptionId}.");
+        _logger.LogInformation("Activated Premium subscription {StripeSubscriptionId} for user {UserId} from checkout completion.", subscriptionId, userId);
     }
 
     private async Task HandleSubscriptionUpsertedAsync(Event stripeEvent, CancellationToken cancellationToken)
@@ -550,11 +590,11 @@ public sealed class StripeBillingService : IStripeBillingService
         var raw = stripeEvent.Data.RawJsonElement;
         var subscriptionId = stripeSubscription?.Id ?? ExtractString(raw, "id");
         var customerId = stripeSubscription?.CustomerId ?? ExtractString(raw, "customer");
-        var patientId = await ResolvePatientIdFromStripeSubscriptionAsync(stripeSubscription, raw, cancellationToken);
-        if (patientId == Guid.Empty || string.IsNullOrWhiteSpace(subscriptionId))
+        var (patientId, doctorId) = await ResolveUserFromStripeSubscriptionAsync(stripeSubscription, raw, cancellationToken);
+        if ((patientId == null && doctorId == null) || string.IsNullOrWhiteSpace(subscriptionId))
         {
             _logger.LogWarning(
-                "Stripe subscription event {EventId} could not be mapped to a local patient. Subscription: {SubscriptionId}.",
+                "Stripe subscription event {EventId} could not be mapped to a local patient or doctor. Subscription: {SubscriptionId}.",
                 stripeEvent.Id,
                 subscriptionId);
             return;
@@ -566,9 +606,9 @@ public sealed class StripeBillingService : IStripeBillingService
         var cancelAtPeriodEnd = ExtractBoolean(raw, "cancel_at_period_end") ?? false;
         var priceId = ExtractFirstItemPriceId(raw);
 
-        await UpsertSubscriptionAsync(patientId, subscriptionId, customerId, tier, status, priceId, currentPeriodEnd, cancelAtPeriodEnd, cancellationToken);
-        LogAudit(patientId, "SubscriptionUpdated", $"Stripe subscription {subscriptionId} changed to {status}.");
-        _logger.LogInformation("Synchronized Stripe subscription {StripeSubscriptionId} for patient {PatientId} to status {Status}.", subscriptionId, patientId, status);
+        await UpsertSubscriptionAsync(patientId, doctorId, subscriptionId, customerId, tier, status, priceId, currentPeriodEnd, cancelAtPeriodEnd, cancellationToken);
+        LogAudit(patientId, doctorId, "SubscriptionUpdated", $"Stripe subscription {subscriptionId} changed to {status}.");
+        _logger.LogInformation("Synchronized Stripe subscription {StripeSubscriptionId} for user (Patient: {PatientId}, Doctor: {DoctorId}) to status {Status}.", subscriptionId, patientId, doctorId, status);
     }
 
     private async Task HandleSubscriptionDeletedAsync(Event stripeEvent, CancellationToken cancellationToken)
@@ -590,7 +630,7 @@ public sealed class StripeBillingService : IStripeBillingService
 
         MarkFree(subscription, SubStatus.Expired);
         subscription.CurrentPeriodEnd = ExtractUnixDateTime(raw, "current_period_end") ?? DateTime.UtcNow;
-        LogAudit(subscription.PatientId, "SubscriptionExpired", $"Stripe subscription {subscriptionId} ended.");
+        LogAudit(subscription.PatientId, subscription.DoctorId, "SubscriptionExpired", $"Stripe subscription {subscriptionId} ended.");
         _logger.LogInformation("Expired local subscription for patient {PatientId} after Stripe subscription {StripeSubscriptionId} was deleted.", subscription.PatientId, subscriptionId);
     }
 
@@ -617,6 +657,7 @@ public sealed class StripeBillingService : IStripeBillingService
 
         LogAudit(
             subscription.PatientId,
+            subscription.DoctorId,
             invoiceStatus == InvoiceStatuses.Failed ? "InvoicePaymentFailed" : "InvoicePaid",
             $"Stripe invoice {ExtractString(raw, "id")} processed as {invoiceStatus}.");
         _logger.LogInformation(
@@ -627,7 +668,8 @@ public sealed class StripeBillingService : IStripeBillingService
     }
 
     private async Task UpsertSubscriptionAsync(
-        Guid patientId,
+        Guid? patientId,
+        Guid? doctorId,
         string stripeSubscriptionId,
         string? stripeCustomerId,
         string tier,
@@ -641,8 +683,16 @@ public sealed class StripeBillingService : IStripeBillingService
             ? SubStatus.Cancelled
             : status;
 
-        var subscription = await _db.Subscriptions.FirstOrDefaultAsync(s => s.StripeSubscriptionId == stripeSubscriptionId, cancellationToken)
-            ?? await GetLatestSubscriptionForPatientAsync(patientId, cancellationToken);
+        var subscription = await _db.Subscriptions.FirstOrDefaultAsync(s => s.StripeSubscriptionId == stripeSubscriptionId, cancellationToken);
+        
+        if (subscription is null && patientId.HasValue)
+        {
+            subscription = await GetLatestSubscriptionForUserAsync(new BillingUser { PatientId = patientId.Value }, cancellationToken);
+        }
+        else if (subscription is null && doctorId.HasValue)
+        {
+            subscription = await _db.Subscriptions.Where(s => s.DoctorId == doctorId.Value).OrderByDescending(s => s.CreatedAt).FirstOrDefaultAsync(cancellationToken);
+        }
 
         if (subscription is null)
         {
@@ -700,38 +750,11 @@ public sealed class StripeBillingService : IStripeBillingService
         invoice.UpdatedAt = DateTime.UtcNow;
     }
 
-    private async Task<Patient?> GetPatientAsync(Guid id, CancellationToken cancellationToken)
-    {
-        if (id == Guid.Empty)
-        {
-            return null;
-        }
+    
 
-        var idText = id.ToString();
-        return await _db.Patients
-            .Include(p => p.User)
-            .FirstOrDefaultAsync(p => p.PatientId == id || p.UserId == idText, cancellationToken);
-    }
+    
 
-    private async Task<LocalSubscription> EnsureLocalSubscriptionAsync(Patient patient, CancellationToken cancellationToken)
-    {
-        var subscription = await GetLatestSubscriptionForPatientAsync(patient.PatientId, cancellationToken);
-        if (subscription is not null)
-        {
-            return subscription;
-        }
-
-        subscription = new LocalSubscription
-        {
-            PatientId = patient.PatientId,
-            Tier = SubscriptionTiers.Free,
-            Status = SubStatus.Free
-        };
-        _db.Subscriptions.Add(subscription);
-        return subscription;
-    }
-
-    private async Task<string> EnsureStripeCustomerAsync(Patient patient, LocalSubscription subscription, CancellationToken cancellationToken)
+    private async Task<string> EnsureStripeCustomerAsync(BillingUser user, LocalSubscription subscription, CancellationToken cancellationToken)
     {
         if (!string.IsNullOrWhiteSpace(subscription.StripeCustomerId))
         {
@@ -741,37 +764,62 @@ public sealed class StripeBillingService : IStripeBillingService
         var customer = await new CustomerService().CreateAsync(
             new CustomerCreateOptions
             {
-                Email = patient.User.Email,
-                Name = patient.User.FullName,
+                Email = user.Email,
+                Name = user.FullName,
                 Metadata = new Dictionary<string, string>
                 {
-                    [MetadataPatientId] = patient.PatientId.ToString(),
-                    ["userId"] = patient.UserId
+                    [MetadataPatientId] = user.PrimaryId.ToString(),
+                    ["userId"] = user.UserId.ToString()
                 }
             },
             cancellationToken: cancellationToken);
 
         subscription.StripeCustomerId = customer.Id;
         subscription.UpdatedAt = DateTime.UtcNow;
-        LogAudit(patient.PatientId, "StripeCustomerCreated", $"Created Stripe customer {customer.Id}.");
+        LogAudit(user.PrimaryId, null, "StripeCustomerCreated", $"Created Stripe customer {customer.Id}.");
         return customer.Id;
     }
 
-    private async Task<LocalSubscription?> GetLatestSubscriptionForPatientAsync(Guid patientId, CancellationToken cancellationToken) =>
-        await _db.Subscriptions
-            .Where(s => s.PatientId == patientId)
-            .OrderByDescending(s => s.CreatedAt)
-            .FirstOrDefaultAsync(cancellationToken);
+    
 
     private async Task<BillingServiceResult<SubscriptionResponse>> GetSubscriptionDetailsAsResponseAsync(Guid patientId, CancellationToken cancellationToken)
     {
-        var patient = await GetPatientAsync(patientId, cancellationToken);
-        if (patient is null)
+        var user = await GetBillingUserAsync(patientId, cancellationToken);
+        if (user is null)
         {
             return Failure<SubscriptionResponse>(BillingErrorCodes.PatientNotFound, "Patient profile was not found.", StatusCodes.Status404NotFound);
         }
 
-        var subscription = await EnsureLocalSubscriptionAsync(patient, cancellationToken);
+        var subscription = await EnsureLocalSubscriptionAsync(user, cancellationToken);
+        
+        if (subscription.Status == SubStatus.Pending && !string.IsNullOrWhiteSpace(subscription.StripeCustomerId))
+        {
+            try
+            {
+                StripeConfiguration.ApiKey = _settings.SecretKey;
+                var subService = new Stripe.SubscriptionService();
+                var stripeSubs = await subService.ListAsync(new SubscriptionListOptions
+                {
+                    Customer = subscription.StripeCustomerId,
+                    Status = "active",
+                    Limit = 1
+                }, cancellationToken: cancellationToken);
+
+                var activeSub = stripeSubs.Data.FirstOrDefault();
+                if (activeSub != null)
+                {
+                    subscription.StripeSubscriptionId = activeSub.Id;
+                    subscription.Status = SubStatus.Active;
+                    subscription.CurrentPeriodEnd = ExtractUnixDateTime(activeSub.RawJsonElement, "current_period_end") ?? DateTime.UtcNow;
+                    await _db.SaveChangesAsync(cancellationToken);
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Failed to sync subscription from Stripe.");
+            }
+        }
+
         await ExpireIfNeededAsync(subscription, cancellationToken);
         return BillingServiceResult<SubscriptionResponse>.Success(MapSubscription(subscription));
     }
@@ -788,7 +836,7 @@ public sealed class StripeBillingService : IStripeBillingService
         }
     }
 
-    private async Task<Guid> ResolvePatientIdFromStripeSubscriptionAsync(
+    private async Task<(Guid? PatientId, Guid? DoctorId)> ResolveUserFromStripeSubscriptionAsync(
         Stripe.Subscription? stripeSubscription,
         System.Text.Json.JsonElement? raw,
         CancellationToken cancellationToken)
@@ -798,24 +846,34 @@ public sealed class StripeBillingService : IStripeBillingService
                 ? typedPatientId
                 : ExtractMetadataValue(raw, MetadataPatientId);
 
+        var doctorIdText = stripeSubscription?.Metadata is not null
+            && stripeSubscription.Metadata.TryGetValue(MetadataDoctorId, out var typedDoctorId)
+                ? typedDoctorId
+                : ExtractMetadataValue(raw, MetadataDoctorId);
+
         if (Guid.TryParse(patientIdText, out var patientId))
         {
-            return patientId;
+            return (patientId, null);
+        }
+
+        if (Guid.TryParse(doctorIdText, out var doctorId))
+        {
+            return (null, doctorId);
         }
 
         var subscriptionId = stripeSubscription?.Id ?? ExtractString(raw, "id");
         if (string.IsNullOrWhiteSpace(subscriptionId))
         {
-            return Guid.Empty;
+            return (null, null);
         }
 
         var existing = await _db.Subscriptions
             .AsNoTracking()
             .Where(s => s.StripeSubscriptionId == subscriptionId)
-            .Select(s => new { s.PatientId })
+            .Select(s => new { s.PatientId, s.DoctorId })
             .FirstOrDefaultAsync(cancellationToken);
 
-        return existing?.PatientId ?? Guid.Empty;
+        return (existing?.PatientId, existing?.DoctorId);
     }
 
     private async Task<string> GetExistingTierAsync(string stripeSubscriptionId, CancellationToken cancellationToken)
@@ -926,7 +984,7 @@ public sealed class StripeBillingService : IStripeBillingService
         new()
         {
             SubscriptionId = subscription.SubscriptionId,
-            UserId = subscription.PatientId.ToString(),
+            UserId = subscription.PatientId?.ToString() ?? subscription.DoctorId?.ToString() ?? string.Empty,
             Tier = subscription.Tier,
             Status = subscription.Status,
             StripeCustomerId = subscription.StripeCustomerId,
@@ -988,6 +1046,60 @@ public sealed class StripeBillingService : IStripeBillingService
                 : null;
     }
 
+    
+    private class BillingUser
+    {
+        public Guid UserId { get; set; }
+        public Guid? PatientId { get; set; }
+        public Guid? DoctorId { get; set; }
+        public string Email { get; set; } = string.Empty;
+        public string FullName { get; set; } = string.Empty;
+        public Guid PrimaryId => PatientId ?? DoctorId ?? Guid.Empty;
+    }
+
+    private async Task<BillingUser?> GetBillingUserAsync(Guid userId, CancellationToken cancellationToken)
+    {
+        var idText = userId.ToString();
+        var patient = await _db.Patients.Include(p => p.User).FirstOrDefaultAsync(p => p.PatientId == userId || p.UserId == idText, cancellationToken);
+        if (patient != null && patient.User != null) 
+            return new BillingUser { UserId = userId, PatientId = patient.PatientId, Email = patient.User.Email, FullName = patient.User.FullName };
+        
+        var doctor = await _db.Doctors.Include(d => d.User).FirstOrDefaultAsync(d => d.DoctorId == userId || d.UserId == idText, cancellationToken);
+        if (doctor != null && doctor.User != null) 
+            return new BillingUser { UserId = userId, DoctorId = doctor.DoctorId, Email = doctor.User.Email, FullName = doctor.User.FullName };
+        
+        return null;
+    }
+
+    private async Task<LocalSubscription> EnsureLocalSubscriptionAsync(BillingUser user, CancellationToken cancellationToken)
+    {
+        var subscription = await _db.Subscriptions
+            .Where(s => (user.PatientId != null && s.PatientId == user.PatientId) || (user.DoctorId != null && s.DoctorId == user.DoctorId))
+            .OrderByDescending(s => s.CreatedAt)
+            .FirstOrDefaultAsync(cancellationToken);
+
+        if (subscription is null)
+        {
+            subscription = new LocalSubscription
+            {
+                PatientId = user.PatientId,
+                DoctorId = user.DoctorId,
+                Tier = SubscriptionTiers.Free,
+                Status = SubStatus.Free
+            };
+            _db.Subscriptions.Add(subscription);
+            await _db.SaveChangesAsync(cancellationToken);
+        }
+
+        return subscription;
+    }
+
+    private async Task<LocalSubscription?> GetLatestSubscriptionForUserAsync(BillingUser user, CancellationToken cancellationToken) =>
+        await _db.Subscriptions
+            .Where(s => (user.PatientId != null && s.PatientId == user.PatientId) || (user.DoctorId != null && s.DoctorId == user.DoctorId))
+            .OrderByDescending(s => s.CreatedAt)
+            .FirstOrDefaultAsync(cancellationToken);
+
     private static DateTime? ExtractUnixDateTime(System.Text.Json.JsonElement? element, string propertyName)
     {
         var unixSeconds = ExtractLong(element, propertyName);
@@ -1024,11 +1136,12 @@ public sealed class StripeBillingService : IStripeBillingService
                 : null;
     }
 
-    private void LogAudit(Guid patientId, string action, string details)
+    private void LogAudit(Guid? patientId, Guid? doctorId, string action, string details)
     {
         _db.BillingAuditLogs.Add(new BillingAuditLog
         {
             PatientId = patientId,
+            DoctorId = doctorId,
             Action = action,
             Details = details
         });

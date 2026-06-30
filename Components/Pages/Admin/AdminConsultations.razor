@@ -41,7 +41,7 @@
                     @foreach (var c in consultations)
                     {
                         <tr>
-                            <td>@c.ScheduledDateTime.ToString("yyyy-MM-dd HH:mm")</td>
+                            <td>@c.ScheduledDateTime.ToLocalTime().ToString("yyyy-MM-dd HH:mm")</td>
                             <td>@c.PatientName</td>
                             <td>@c.DoctorName</td>
                             <td>@c.Type</td>

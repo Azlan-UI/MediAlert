@@ -56,12 +56,21 @@ public class AdminController : ControllerBase
     [HttpPut("doctors/{doctorId}/verify")]
     public async Task<IActionResult> VerifyDoctor(Guid doctorId, [FromBody] VerifyDoctorRequest request, CancellationToken cancellationToken)
     {
-        var success = await _adminService.VerifyDoctorAsync(doctorId, request.VerificationStatus, cancellationToken);
-        if (!success)
-            return BadRequest(new { Message = "Failed to update doctor verification status." });
+        var adminUserId = GetUserId();
+        try
+        {
+            var success = await _adminService.VerifyDoctorAsync(doctorId, request.VerificationStatus, request.RejectionReason, adminUserId, cancellationToken);
+            if (!success)
+                return BadRequest(new { Message = "Failed to update doctor verification status." });
 
-        return Ok(new { Message = "Doctor status updated." });
+            return Ok(new { Message = "Doctor status updated." });
+        }
+        catch (System.InvalidOperationException ex)
+        {
+            return BadRequest(new { Message = ex.Message });
+        }
     }
+
 
     [HttpGet("consultations")]
     public async Task<IActionResult> GetConsultations(CancellationToken cancellationToken)
@@ -93,4 +102,6 @@ public class AdminController : ControllerBase
         var subscriptions = await _adminService.GetSubscriptionsAsync(cancellationToken);
         return Ok(subscriptions);
     }
+
+    private Guid GetUserId() => MediAlert.Extensions.ClaimsPrincipalExtensions.GetUserId(User);
 }

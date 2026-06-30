@@ -209,8 +209,15 @@
 
     private async Task ShowErrorAsync(HttpResponseMessage response)
     {
-        var error = await response.Content.ReadFromJsonAsync<CaregiverErrorResponse>(JsonOptions);
-        ShowError(error?.Message ?? $"Request failed with status {(int)response.StatusCode}.");
+        try
+        {
+            var error = await response.Content.ReadFromJsonAsync<CaregiverErrorResponse>(JsonOptions);
+            ShowError(error?.Message ?? $"Request failed with status {(int)response.StatusCode}.");
+        }
+        catch
+        {
+            ShowError($"Request failed with status {(int)response.StatusCode} ({(int)response.StatusCode}).");
+        }
     }
 
     private void ShowError(string message)

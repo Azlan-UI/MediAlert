@@ -13,4 +13,8 @@ public sealed class DoctorSummaryResponse
   public bool IsVerified { get; set; }
 
   public int ExperienceYears { get; set; }
+
+  public string LicenseNumber { get; set; } = string.Empty;
+
+  public string Qualifications { get; set; } = string.Empty;
 }

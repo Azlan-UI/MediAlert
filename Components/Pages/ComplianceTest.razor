@@ -3,296 +3,206 @@
 @using System.Net.Http.Headers
 @using System.Text.Json
 @using MediAlert.DTOs.Compliance
-@using MediAlert.DTOs.OpenFda
 @using MediAlert.DTOs.PatientMedications
 @inject NavigationManager Navigation
 @inject IJSRuntime JS
 
-<PageTitle>Compliance Demo</PageTitle>
+<PageTitle>Intake Logs</PageTitle>
 
-<section class="test-page">
-    <div class="test-panel">
-        <div class="demo-header">
-            <p class="eyebrow">Temporary testing UI</p>
-            <h1>Compliance report demo</h1>
-            <p>This page uses your saved medicines, logs doses, and renders the compliance report as normal UI.</p>
+<div class="container-fluid py-4">
+    <div class="row mb-4 align-items-center">
+        <div class="col-md-8">
+            <h2 class="fw-bold text-dark mb-2">Intake Logs</h2>
+            <p class="text-muted mb-0">Record your medication doses and track your compliance history.</p>
         </div>
-
-        @if (!string.IsNullOrWhiteSpace(pageMessage))
-        {
-            <div class="status-box @(hasError ? "status-error" : "status-success")">@pageMessage</div>
-        }
-
-        <div class="test-actions">
-            <button type="button" class="btn btn-secondary" @onclick="LoadMedicinesAsync" disabled="@isLoadingMedicines">
-                @(isLoadingMedicines ? "Refreshing..." : "Refresh medicines")
+        <div class="col-md-4 text-md-end mt-3 mt-md-0">
+            <button class="btn btn-outline-primary rounded-pill px-4 shadow-sm" @onclick="GoToComplianceReport">
+                <i class="bi bi-file-earmark-bar-graph me-1"></i> Full Report
             </button>
-            <button type="button" class="btn btn-secondary" @onclick="GoBackToMedicines">Back to medicines</button>
         </div>
+    </div>
 
-        <div class="test-section">
-            <h2>Saved medicines</h2>
+    @if (!string.IsNullOrWhiteSpace(pageMessage))
+    {
+        <div class="alert @(hasError ? "alert-danger" : "alert-success") border-0 shadow-sm mb-4">
+            @pageMessage
+        </div>
+    }
 
-            @if (isLoadingMedicines)
-            {
-                <p>Loading medicines...</p>
-            }
-            else if (medicineList?.Medicines.Count > 0)
-            {
-                <div class="medicine-grid">
-                    @foreach (var medicine in medicineList.Medicines)
+    <div class="row g-4">
+        <!-- Log Dose Column -->
+        <div class="col-lg-4">
+            <div class="card border-0 shadow-sm rounded-4 h-100">
+                <div class="card-header bg-transparent border-bottom-0 pt-4 pb-0">
+                    <h5 class="fw-bold mb-0">Log Today's Dose</h5>
+                </div>
+                <div class="card-body">
+                    @if (isLoadingMedicines)
                     {
-                        <div class="demo-card">
-                            <strong>@medicine.DrugName</strong>
-                            <span>@medicine.DosageStrength - @medicine.DosageForm</span>
-                            <span>@medicine.FrequencyPerDay time(s) daily</span>
-                            <div class="dose-list">
-                                @foreach (var schedule in medicine.DoseSchedules)
-                                {
-                                    <span>@schedule.ScheduledTime.ToString("HH:mm")</span>
-                                }
+                        <div class="text-center py-4">
+                            <div class="spinner-border text-primary" role="status">
+                                <span class="visually-hidden">Loading...</span>
                             </div>
                         </div>
                     }
-                </div>
-            }
-            else
-            {
-                <p>No saved medicines yet. Add one on the medicines page first.</p>
-            }
-        </div>
-
-        <div class="test-section">
-            <h2>Drug lookup</h2>
-            <EditForm Model="drugSearchForm" OnValidSubmit="SearchDrugAsync" class="compact-form">
-                <DataAnnotationsValidator />
-
-                <label for="drugQuery">Drug name</label>
-                <InputText id="drugQuery" class="form-control" @bind-Value="drugSearchForm.Query" />
-
-                <button type="submit" class="btn btn-primary" disabled="@isSearchingDrug">
-                    @(isSearchingDrug ? "Searching..." : "Search OpenFDA")
-                </button>
-            </EditForm>
-
-            @if (drugSearchResult is not null)
-            {
-                <div class="result-block">
-                    <h3>@drugSearchResult.Results.Count result(s) for @drugSearchResult.Query</h3>
-
-                    @foreach (var drug in drugSearchResult.Results)
+                    else if (DoseOptions.Count == 0)
                     {
-                        <div class="demo-card">
-                            <strong>@DisplayNames(drug)</strong>
-                            <span>Manufacturer: @DisplayList(drug.ManufacturerNames)</span>
-                            <span>Route: @DisplayList(drug.Routes)</span>
-
-                            @if (drug.Warnings.Count > 0)
-                            {
-                                <p><strong>Warning:</strong> @TrimText(drug.Warnings[0])</p>
-                            }
-
-                            @if (drug.DrugInteractions.Count > 0)
-                            {
-                                <p><strong>Interaction note:</strong> @TrimText(drug.DrugInteractions[0])</p>
-                            }
+                        <div class="text-center py-4">
+                            <i class="bi bi-capsule text-muted display-4 opacity-25 mb-3"></i>
+                            <p class="text-muted">No medications scheduled.</p>
+                            <button class="btn btn-sm btn-outline-primary mt-2 rounded-pill" @onclick="GoToMedicines">Add Medicine</button>
                         </div>
-                    }
-                </div>
-            }
-        </div>
-
-        <div class="test-section">
-            <h2>Log today's dose</h2>
-
-            @if (DoseOptions.Count == 0)
-            {
-                <p>Add a medicine with a schedule before recording intake.</p>
-            }
-            else
-            {
-                <EditForm Model="intakeForm" OnValidSubmit="RecordIntakeAsync" class="compact-form">
-                    <DataAnnotationsValidator />
-
-                    <label for="doseSelect">Dose</label>
-                    <InputSelect id="doseSelect" class="form-control" @bind-Value="intakeForm.DoseScheduleId">
-                        @foreach (var option in DoseOptions)
-                        {
-                            <option value="@option.DoseScheduleId">@option.Label</option>
-                        }
-                    </InputSelect>
-
-                    <label for="status">Status</label>
-                    <InputSelect id="status" class="form-control" @bind-Value="intakeForm.Status">
-                        <option value="Taken">Taken</option>
-                        <option value="Delayed">Delayed</option>
-                        <option value="Skipped">Skipped</option>
-                        <option value="Missed">Missed</option>
-                    </InputSelect>
-
-                    <label for="notes">Notes</label>
-                    <InputTextArea id="notes" class="form-control" @bind-Value="intakeForm.Notes" />
-
-                    <button type="submit" class="btn btn-primary" disabled="@isRecordingIntake">
-                        @(isRecordingIntake ? "Saving..." : "Record dose")
-                    </button>
-                </EditForm>
-            }
-
-            @if (lastIntake is not null)
-            {
-                <div class="result-block success-panel">
-                    <strong>@lastIntake.MedicationName</strong>
-                    <span>@lastIntake.Status on @lastIntake.ScheduledDate at @lastIntake.ScheduledTime.ToString("HH:mm")</span>
-                </div>
-            }
-        </div>
-
-        <div class="test-section">
-            <h2>Compliance history</h2>
-            <EditForm Model="historyForm" OnValidSubmit="LoadHistoryAsync" class="compact-form">
-                <DataAnnotationsValidator />
-
-                <label for="fromDate">From</label>
-                <InputDate id="fromDate" class="form-control" @bind-Value="historyForm.FromDate" />
-
-                <label for="toDate">To</label>
-                <InputDate id="toDate" class="form-control" @bind-Value="historyForm.ToDate" />
-
-                <button type="submit" class="btn btn-primary" disabled="@isLoadingHistory">
-                    @(isLoadingHistory ? "Loading..." : "View history")
-                </button>
-            </EditForm>
-
-            @if (history is not null)
-            {
-                <div class="result-block">
-                    <h3>@history.TotalLogs log(s)</h3>
-
-                    @if (history.Logs.Count == 0)
-                    {
-                        <p>No intake logs in this range.</p>
                     }
                     else
                     {
-                        <table class="demo-table">
-                            <thead>
-                                <tr>
-                                    <th>Date</th>
-                                    <th>Medicine</th>
-                                    <th>Time</th>
-                                    <th>Status</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                @foreach (var log in history.Logs)
+                        <EditForm Model="intakeForm" OnValidSubmit="RecordIntakeAsync">
+                            <DataAnnotationsValidator />
+
+                            <div class="mb-3">
+                                <label for="doseSelect" class="form-label fw-semibold">Dose</label>
+                                <InputSelect id="doseSelect" class="form-select" @bind-Value="intakeForm.DoseScheduleId">
+                                    @foreach (var option in DoseOptions)
+                                    {
+                                        <option value="@option.DoseScheduleId">@option.Label</option>
+                                    }
+                                </InputSelect>
+                            </div>
+
+                            <div class="mb-3">
+                                <label for="status" class="form-label fw-semibold">Status</label>
+                                <InputSelect id="status" class="form-select" @bind-Value="intakeForm.Status">
+                                    <option value="Taken">Taken</option>
+                                    <option value="Delayed">Delayed</option>
+                                    <option value="Skipped">Skipped</option>
+                                    <option value="Missed">Missed</option>
+                                </InputSelect>
+                            </div>
+
+                            <div class="mb-4">
+                                <label for="notes" class="form-label fw-semibold">Notes (Optional)</label>
+                                <InputTextArea id="notes" class="form-control" @bind-Value="intakeForm.Notes" rows="2" placeholder="Any side effects or notes..." />
+                            </div>
+
+                            <button type="submit" class="btn btn-primary w-100 rounded-pill py-2" disabled="@isRecordingIntake">
+                                @if (isRecordingIntake)
                                 {
-                                    <tr>
-                                        <td>@log.ScheduledDate</td>
-                                        <td>@log.MedicationName</td>
-                                        <td>@log.ScheduledTime.ToString("HH:mm")</td>
-                                        <td>@log.Status</td>
-                                    </tr>
+                                    <span class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>
                                 }
-                            </tbody>
-                        </table>
+                                Record Dose
+                            </button>
+                        </EditForm>
+                    }
+
+                    @if (lastIntake is not null)
+                    {
+                        <div class="alert alert-success mt-4 mb-0 border-0 rounded-4">
+                            <strong><i class="bi bi-check-circle me-1"></i> Recorded:</strong><br/>
+                            @lastIntake.MedicationName - @lastIntake.Status<br/>
+                            <small>@lastIntake.ScheduledTime.ToString("HH:mm") on @lastIntake.ScheduledDate.ToShortDateString()</small>
+                        </div>
                     }
                 </div>
-            }
+            </div>
         </div>
 
-        <div class="test-section">
-            <h2>Generate compliance report</h2>
-            <EditForm Model="reportForm" OnValidSubmit="GenerateReportAsync" class="compact-form">
-                <DataAnnotationsValidator />
-
-                <label for="periodStart">Period start</label>
-                <InputDate id="periodStart" class="form-control" @bind-Value="reportForm.PeriodStartDate" />
-
-                <label for="periodEnd">Period end</label>
-                <InputDate id="periodEnd" class="form-control" @bind-Value="reportForm.PeriodEndDate" />
-
-                <label class="checkbox-row">
-                    <InputCheckbox @bind-Value="reportForm.IncludeOpenFdaSafetySummary" />
-                    Include OpenFDA safety summary
-                </label>
-
-                <button type="submit" class="btn btn-primary" disabled="@isGeneratingReport">
-                    @(isGeneratingReport ? "Generating..." : "Generate report")
-                </button>
-            </EditForm>
-
-            @if (report is not null)
-            {
-                <div class="report-panel">
-                    <div class="metric-grid">
-                        <div class="metric-card">
-                            <strong>@report.OverallCompliancePercentage%</strong>
-                            <span>Overall compliance</span>
-                        </div>
-                        <div class="metric-card">
-                            <strong>@report.TakenDoses</strong>
-                            <span>Taken</span>
-                        </div>
-                        <div class="metric-card">
-                            <strong>@report.SkippedDoses</strong>
-                            <span>Skipped</span>
-                        </div>
-                        <div class="metric-card">
-                            <strong>@report.MissedDoses</strong>
-                            <span>Missed</span>
-                        </div>
+        <!-- History Column -->
+        <div class="col-lg-8">
+            <div class="card border-0 shadow-sm rounded-4 h-100">
+                <div class="card-header bg-transparent border-bottom-0 pt-4 pb-0">
+                    <div class="d-flex justify-content-between align-items-center">
+                        <h5 class="fw-bold mb-0">Compliance History</h5>
+                        <span class="badge bg-light text-dark border">@(history?.TotalLogs ?? 0) logs found</span>
                     </div>
+                </div>
+                <div class="card-body">
+                    <EditForm Model="historyForm" OnValidSubmit="LoadHistoryAsync" class="mb-4 bg-light p-3 rounded-4">
+                        <div class="row g-2 align-items-end">
+                            <div class="col-md-4">
+                                <label for="fromDate" class="form-label small fw-semibold text-muted mb-1">From</label>
+                                <InputDate id="fromDate" class="form-control form-control-sm" @bind-Value="historyForm.FromDate" />
+                            </div>
+                            <div class="col-md-4">
+                                <label for="toDate" class="form-label small fw-semibold text-muted mb-1">To</label>
+                                <InputDate id="toDate" class="form-control form-control-sm" @bind-Value="historyForm.ToDate" />
+                            </div>
+                            <div class="col-md-4">
+                                <button type="submit" class="btn btn-primary btn-sm w-100 rounded-pill" disabled="@isLoadingHistory">
+                                    @if (isLoadingHistory)
+                                    {
+                                        <span class="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true"></span>
+                                    }
+                                    <i class="bi bi-search"></i> View History
+                                </button>
+                            </div>
+                        </div>
+                    </EditForm>
 
-                    <p class="recommendation">@report.Recommendations</p>
-
-                    <h3>Per medicine</h3>
-                    <div class="medicine-grid">
-                        @foreach (var medication in report.MedicationSummaries)
+                    @if (isLoadingHistory)
+                    {
+                        <div class="text-center py-5">
+                            <div class="spinner-border text-primary" role="status">
+                                <span class="visually-hidden">Loading...</span>
+                            </div>
+                        </div>
+                    }
+                    else if (history is not null)
+                    {
+                        @if (history.Logs.Count == 0)
                         {
-                            <div class="demo-card">
-                                <strong>@medication.DrugName</strong>
-                                <span>@medication.CompliancePercentage% compliant</span>
-                                <span>@medication.TakenDoses taken, @medication.SkippedDoses skipped, @medication.MissedDoses missed</span>
+                            <div class="text-center py-5">
+                                <i class="bi bi-clock-history text-muted display-4 opacity-25 mb-3"></i>
+                                <p class="text-muted">No intake logs in this date range.</p>
                             </div>
                         }
-                    </div>
-
-                    @if (report.OpenFdaSafetySummaries.Count > 0)
-                    {
-                        <h3>OpenFDA safety notes</h3>
-                        <div class="medicine-grid">
-                            @foreach (var safety in report.OpenFdaSafetySummaries)
-                            {
-                                <div class="demo-card">
-                                    <strong>@safety.DrugName</strong>
-                                    @if (!safety.RetrievedFromOpenFda)
-                                    {
-                                        <span>@safety.ErrorMessage</span>
-                                    }
-                                    else
-                                    {
-                                        <span>Brand: @DisplayList(safety.BrandNames)</span>
-                                        @if (safety.Warnings.Count > 0)
+                        else
+                        {
+                            <div class="table-responsive">
+                                <table class="table table-hover align-middle">
+                                    <thead class="table-light">
+                                        <tr>
+                                            <th class="border-0 rounded-start">Date</th>
+                                            <th class="border-0">Time</th>
+                                            <th class="border-0">Medicine</th>
+                                            <th class="border-0 rounded-end">Status</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        @foreach (var log in history.Logs)
                                         {
-                                            <p><strong>Warning:</strong> @TrimText(safety.Warnings[0])</p>
+                                            <tr>
+                                                <td>@log.ScheduledDate.ToShortDateString()</td>
+                                                <td><span class="badge bg-light text-dark border">@log.ScheduledTime.ToString("HH:mm")</span></td>
+                                                <td class="fw-semibold">@log.MedicationName</td>
+                                                <td>
+                                                    @if (log.Status == "Taken")
+                                                    {
+                                                        <span class="badge bg-success bg-opacity-10 text-success border border-success-subtle px-2 py-1 rounded-pill"><i class="bi bi-check-circle me-1"></i>Taken</span>
+                                                    }
+                                                    else if (log.Status == "Delayed")
+                                                    {
+                                                        <span class="badge bg-info bg-opacity-10 text-info border border-info-subtle px-2 py-1 rounded-pill"><i class="bi bi-clock me-1"></i>Delayed</span>
+                                                    }
+                                                    else if (log.Status == "Skipped")
+                                                    {
+                                                        <span class="badge bg-warning bg-opacity-10 text-warning border border-warning-subtle px-2 py-1 rounded-pill"><i class="bi bi-skip-forward me-1"></i>Skipped</span>
+                                                    }
+                                                    else
+                                                    {
+                                                        <span class="badge bg-danger bg-opacity-10 text-danger border border-danger-subtle px-2 py-1 rounded-pill"><i class="bi bi-x-circle me-1"></i>Missed</span>
+                                                    }
+                                                </td>
+                                            </tr>
                                         }
-                                        @if (safety.DrugInteractions.Count > 0)
-                                        {
-                                            <p><strong>Interaction:</strong> @TrimText(safety.DrugInteractions[0])</p>
-                                        }
-                                    }
-                                </div>
-                            }
-                        </div>
+                                    </tbody>
+                                </table>
+                            </div>
+                        }
                     }
                 </div>
-            }
+            </div>
         </div>
-
-
     </div>
-</section>
+</div>
 
 @code {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
@@ -302,22 +212,15 @@
 
     private bool hasError;
     private bool isLoadingMedicines;
-    private bool isSearchingDrug;
     private bool isRecordingIntake;
     private bool isLoadingHistory;
-    private bool isGeneratingReport;
-
 
     private PatientMedicationListResponse? medicineList;
-    private OpenFdaDrugSearchResponse? drugSearchResult;
     private IntakeLogResponse? lastIntake;
     private ComplianceHistoryResponse? history;
-    private ComplianceReportResponse? report;
 
-    private readonly DrugSearchForm drugSearchForm = new();
     private readonly IntakeForm intakeForm = new();
     private readonly HistoryForm historyForm = new();
-    private readonly ReportForm reportForm = new();
 
     private List<DoseOption> DoseOptions =>
         medicineList?.Medicines
@@ -337,6 +240,13 @@
 
         token = await JS.InvokeAsync<string?>("localStorage.getItem", "medialert_token");
         await LoadMedicinesAsync();
+        
+        // Auto-load 7-day history on start if we have a patientId
+        if (medicineList != null && medicineList.PatientId != Guid.Empty)
+        {
+            await LoadHistoryAsync();
+        }
+        
         StateHasChanged();
     }
 
@@ -371,35 +281,6 @@
         finally
         {
             isLoadingMedicines = false;
-        }
-    }
-
-    private async Task SearchDrugAsync()
-    {
-        isSearchingDrug = true;
-        ClearMessage();
-
-        try
-        {
-            using var http = CreateHttpClient();
-            var response = await http.GetAsync(
-                $"api/openfda/drugs/search?query={Uri.EscapeDataString(drugSearchForm.Query)}&limit=3");
-
-            if (!response.IsSuccessStatusCode)
-            {
-                await ShowErrorAsync(response);
-                return;
-            }
-
-            drugSearchResult = await response.Content.ReadFromJsonAsync<OpenFdaDrugSearchResponse>(JsonOptions);
-        }
-        catch (Exception ex)
-        {
-            ShowError(ex.Message);
-        }
-        finally
-        {
-            isSearchingDrug = false;
         }
     }
 
@@ -491,50 +372,6 @@
         }
     }
 
-    private async Task GenerateReportAsync()
-    {
-        if (medicineList is null || medicineList.PatientId == Guid.Empty)
-        {
-            ShowError("No patient profile is loaded.");
-            return;
-        }
-
-        isGeneratingReport = true;
-        ClearMessage();
-
-        try
-        {
-            using var http = CreateHttpClient();
-            var response = await http.PostAsJsonAsync("api/compliance/reports/generate", new GenerateComplianceReportRequest
-            {
-                PatientId = medicineList.PatientId,
-                PeriodStartDate = DateOnly.FromDateTime(reportForm.PeriodStartDate),
-                PeriodEndDate = DateOnly.FromDateTime(reportForm.PeriodEndDate),
-                IncludeOpenFdaSafetySummary = reportForm.IncludeOpenFdaSafetySummary,
-                PersistReport = true,
-            });
-
-            if (!response.IsSuccessStatusCode)
-            {
-                await ShowErrorAsync(response);
-                return;
-            }
-
-            report = await response.Content.ReadFromJsonAsync<ComplianceReportResponse>(JsonOptions);
-            ShowSuccess("Compliance report generated.");
-        }
-        catch (Exception ex)
-        {
-            ShowError(ex.Message);
-        }
-        finally
-        {
-            isGeneratingReport = false;
-        }
-    }
-
-
-
     private HttpClient CreateHttpClient()
     {
         var http = new HttpClient
@@ -576,34 +413,6 @@
         }
     }
 
-    private static string DisplayNames(OpenFdaDrugSearchItem drug)
-    {
-        if (drug.BrandNames.Count > 0)
-        {
-            return DisplayList(drug.BrandNames);
-        }
-
-        if (drug.GenericNames.Count > 0)
-        {
-            return DisplayList(drug.GenericNames);
-        }
-
-        return "Unnamed OpenFDA label";
-    }
-
-    private static string DisplayList(IEnumerable<string> values)
-    {
-        var list = values
-            .Where(value => !string.IsNullOrWhiteSpace(value))
-            .Take(3)
-            .ToList();
-
-        return list.Count == 0 ? "Not listed" : string.Join(", ", list);
-    }
-
-    private static string TrimText(string value) =>
-        value.Length <= 220 ? value : $"{value[..220]}...";
-
     private void ShowSuccess(string message)
     {
         hasError = false;
@@ -622,15 +431,8 @@
         pageMessage = null;
     }
 
-    private void GoBackToMedicines()
-    {
-        Navigation.NavigateTo("/patient/medicines");
-    }
-
-    private sealed class DrugSearchForm
-    {
-        public string Query { get; set; } = "aspirin";
-    }
+    private void GoToMedicines() => Navigation.NavigateTo("/patient/medicines");
+    private void GoToComplianceReport() => Navigation.NavigateTo("/patient/compliance-report");
 
     private sealed class IntakeForm
     {
@@ -643,13 +445,6 @@
     {
         public DateTime FromDate { get; set; } = DateTime.Today.AddDays(-7);
         public DateTime ToDate { get; set; } = DateTime.Today;
-    }
-
-    private sealed class ReportForm
-    {
-        public DateTime PeriodStartDate { get; set; } = DateTime.Today.AddDays(-7);
-        public DateTime PeriodEndDate { get; set; } = DateTime.Today;
-        public bool IncludeOpenFdaSafetySummary { get; set; } = true;
     }
 
     private sealed record DoseOption(Guid DoseScheduleId, string Label);

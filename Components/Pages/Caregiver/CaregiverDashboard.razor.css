@@ -281,3 +281,30 @@
 .d-flex { display: flex; }
 .justify-content-between { justify-content: space-between; }
 .align-items-center { align-items: center; }
+
+@media (max-width: 768px) {
+    .caregiver-page {
+        padding: 1.5rem 0.5rem;
+    }
+    .caregiver-panel {
+        padding: 1.5rem;
+        border-radius: var(--radius-lg);
+    }
+    .patient-dashboard {
+        padding: 1.5rem 1rem;
+    }
+    .caregiver-header h1 {
+        font-size: 1.75rem;
+    }
+    .dashboard-actions {
+        flex-direction: column;
+        align-items: stretch;
+        gap: 0.75rem;
+    }
+    .dashboard-actions button, 
+    .dashboard-actions a {
+        margin-left: 0 !important;
+        width: 100%;
+        text-align: center;
+    }
+}

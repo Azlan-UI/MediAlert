@@ -10,31 +10,32 @@
 <div class="container-fluid py-4">
     <div class="row mb-4">
         <div class="col-12">
-            <h2 class="fw-bold" style="color: #2c3e50;">Drug Interaction Checker</h2>
-            <p class="text-muted">Check your medications for potential interactions and safety warnings.</p>
+            <h2 class="fw-bold text-dark mb-2">Drug Interaction Checker</h2>
+            <p class="text-muted">Check your medications for potential interactions and safety warnings powered by OpenFDA.</p>
         </div>
     </div>
 
     @if (!string.IsNullOrWhiteSpace(errorMessage))
     {
-        <div class="alert alert-danger">@errorMessage</div>
+        <div class="alert alert-danger border-0 shadow-sm rounded-4 mb-4">
+            <i class="bi bi-exclamation-triangle-fill me-2"></i> @errorMessage
+        </div>
     }
 
-    <div class="row">
-        <div class="col-md-8">
-            <div class="card border-0 shadow-sm mb-4">
-                <div class="card-body">
+    <div class="row g-4">
+        <div class="col-lg-8">
+            <div class="card border-0 shadow-sm rounded-4 h-100">
+                <div class="card-body p-4">
                     <EditForm Model="searchForm" OnValidSubmit="SearchDrugAsync">
-                        <div class="input-group mb-3">
-                            <InputText class="form-control" placeholder="Enter a medication name (e.g., Lisinopril)..." @bind-Value="searchForm.Query" />
-                            <button class="btn btn-primary" type="submit" disabled="@isSearching">
+                        <div class="input-group mb-4">
+                            <span class="input-group-text bg-white border-end-0 ps-3">
+                                <i class="bi bi-search text-muted"></i>
+                            </span>
+                            <InputText class="form-control border-start-0 ps-0" placeholder="Enter a medication name (e.g., Lisinopril)..." @bind-Value="searchForm.Query" style="box-shadow: none;" />
+                            <button class="btn btn-primary px-4 rounded-end-pill" type="submit" disabled="@isSearching">
                                 @if (isSearching)
                                 {
-                                    <span class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span>
-                                }
-                                else
-                                {
-                                    <i class="bi bi-search"></i>
+                                    <span class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>
                                 }
                                 Search
                             </button>
@@ -45,78 +46,105 @@
                     {
                         <div class="mt-4">
                             <div class="d-flex justify-content-between align-items-center mb-3">
-                                <h5 class="mb-0">Results for "@drugSearchResult.Query"</h5>
-                                <button class="btn btn-sm btn-outline-primary" @onclick="SaveReport">
-                                    <i class="bi bi-printer me-1"></i>Save Report
+                                <h5 class="fw-bold mb-0">Results for "@drugSearchResult.Query"</h5>
+                                <button class="btn btn-sm btn-outline-primary rounded-pill px-3 shadow-sm" @onclick="SaveReport">
+                                    <i class="bi bi-bookmark-plus me-1"></i> Save Report
                                 </button>
                             </div>
+                            
                             @if (drugSearchResult.Results.Count == 0)
                             {
-                                <p class="text-muted">No interactions or safety notes found.</p>
+                                <div class="text-center py-4 bg-light rounded-4">
+                                    <i class="bi bi-check-circle text-success display-4 mb-2"></i>
+                                    <p class="text-muted mb-0">No interactions or safety notes found.</p>
+                                </div>
                             }
                             else
                             {
-                                @foreach (var drug in drugSearchResult.Results)
-                                {
-                                    <div class="card mb-3 bg-light border-0">
-                                        <div class="card-body">
-                                            <h6 class="fw-bold">@DisplayNames(drug)</h6>
-                                            <p class="small text-muted mb-2">Manufacturer: @DisplayList(drug.ManufacturerNames)</p>
-                                            
-                                            @if (drug.Warnings.Count > 0)
-                                            {
-                                                <div class="alert alert-warning py-2 mb-2 small">
-                                                    <strong>Warning:</strong> @drug.Warnings[0]
-                                                </div>
-                                            }
+                                <div class="d-flex flex-column gap-3">
+                                    @foreach (var drug in drugSearchResult.Results)
+                                    {
+                                        <div class="card bg-light border-0 rounded-4">
+                                            <div class="card-body">
+                                                <h6 class="fw-bold text-dark mb-1">@DisplayNames(drug)</h6>
+                                                <p class="small text-muted mb-3"><i class="bi bi-building me-1"></i> @DisplayList(drug.ManufacturerNames)</p>
+                                                
+                                                @if (drug.Warnings.Count > 0)
+                                                {
+                                                    <div class="alert alert-warning border-0 rounded-3 py-2 mb-2 small d-flex align-items-start">
+                                                        <i class="bi bi-exclamation-triangle-fill text-warning me-2 mt-1"></i>
+                                                        <div>
+                                                            <strong>Warning:</strong> @drug.Warnings[0]
+                                                        </div>
+                                                    </div>
+                                                }
 
-                                            @if (drug.DrugInteractions.Count > 0)
-                                            {
-                                                <div class="alert alert-danger py-2 mb-0 small">
-                                                    <strong>Interaction Note:</strong> @drug.DrugInteractions[0]
-                                                </div>
-                                            }
+                                                @if (drug.DrugInteractions.Count > 0)
+                                                {
+                                                    <div class="alert alert-danger border-0 rounded-3 py-2 mb-0 small d-flex align-items-start">
+                                                        <i class="bi bi-exclamation-octagon-fill text-danger me-2 mt-1"></i>
+                                                        <div>
+                                                            <strong>Interaction Note:</strong> @drug.DrugInteractions[0]
+                                                        </div>
+                                                    </div>
+                                                }
+                                            </div>
                                         </div>
-                                    </div>
-                                }
+                                    }
+                                </div>
                             }
                         </div>
                     }
                     else if (!isSearching)
                     {
-                        <div class="text-center py-5 text-muted">
+                        <div class="text-center py-5 text-muted opacity-75">
                             <i class="bi bi-shield-check display-1 mb-3"></i>
-                            <h5>Search for a medication to view safety details</h5>
-                            <p>Powered by OpenFDA</p>
+                            <h5 class="fw-bold">Search for a medication to view safety details</h5>
+                            <p class="small mb-0">Powered by OpenFDA Database</p>
                         </div>
                     }
                 </div>
             </div>
         </div>
         
-        <div class="col-md-4">
-            <div class="card border-0 shadow-sm bg-light">
-                <div class="card-body">
-                    <h5 class="card-title fw-bold">Your Current Medications</h5>
+        <div class="col-lg-4">
+            <div class="card border-0 shadow-sm rounded-4 h-100 bg-light">
+                <div class="card-body p-4">
+                    <h5 class="card-title fw-bold mb-4">Quick Check</h5>
+                    <p class="text-muted small mb-3">Click on any of your current medications to quickly check for interactions.</p>
+                    
                     @if (isLoadingMedicines)
                     {
-                        <p class="text-muted small">Loading medications...</p>
+                        <div class="d-flex justify-content-center py-3">
+                            <div class="spinner-border text-primary spinner-border-sm" role="status">
+                                <span class="visually-hidden">Loading...</span>
+                            </div>
+                        </div>
                     }
                     else if (medicineList?.Medicines.Count > 0)
                     {
-                        <ul class="list-group list-group-flush bg-transparent">
+                        <div class="d-flex flex-column gap-2">
                             @foreach (var med in medicineList.Medicines)
                             {
-                                <li class="list-group-item bg-transparent px-0 d-flex justify-content-between align-items-center">
-                                    @med.DrugName
-                                    <button class="btn btn-sm btn-outline-secondary" @onclick="() => SearchForMedication(med.DrugName)">Check</button>
-                                </li>
+                                <div class="card border-0 shadow-sm rounded-3">
+                                    <div class="card-body p-3 d-flex justify-content-between align-items-center">
+                                        <div class="text-truncate fw-semibold me-2" title="@med.DrugName">
+                                            @med.DrugName
+                                        </div>
+                                        <button class="btn btn-sm btn-primary rounded-pill px-3 shadow-sm" @onclick="() => SearchForMedication(med.DrugName)">
+                                            Check
+                                        </button>
+                                    </div>
+                                </div>
                             }
-                        </ul>
+                        </div>
                     }
                     else
                     {
-                        <p class="text-muted small">No medications found.</p>
+                        <div class="text-center py-4">
+                            <i class="bi bi-capsule text-muted display-4 opacity-25 mb-3"></i>
+                            <p class="text-muted small">No medications found.</p>
+                        </div>
                     }
                 </div>
             </div>

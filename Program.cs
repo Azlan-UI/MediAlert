@@ -33,6 +33,7 @@ using ApplicationUser = MediAlert.Models.ApplicatioUser;
 // ═══════════════════════════════════════════════════════════════════════════
 
 var builder = WebApplication.CreateBuilder(args);
+QuestPDF.Settings.License = QuestPDF.Infrastructure.LicenseType.Community;
 
 // ─── 1. CONFIGURATION ────────────────────────────────────────────────────────
 // Load JWT settings into a strongly-typed class.
@@ -59,21 +60,19 @@ builder.Services.AddOpenFdaIntegration(builder.Configuration);
 builder.Services.AddComplianceServices();
 builder.Services.AddModule6To10Services();
 
-// ─── 2. DATABASE — Entity Framework Core + PostgreSQL ────────────────────────
-// Npgsql is the PostgreSQL driver for EF Core.
+// ─── 2. DATABASE — Entity Framework Core + SQL Server ────────────────────────
+// UseSqlServer is the SQL Server driver for EF Core.
 // "DefaultConnection" comes from appsettings.json.
-// The connection string contains the host, database name, username, password.
 builder.Services.AddDbContext<ApplicationDbContext>(options =>
-    options.UseNpgsql(
+    options.UseSqlServer(
         builder.Configuration.GetConnectionString("DefaultConnection"),
-        npgsqlOptions =>
+        sqlServerOptions =>
         {
-            // Retry on transient connection failures (network blips).
-            // Healthcare apps need resilience.
-            npgsqlOptions.EnableRetryOnFailure(
+            // Retry on transient connection failures.
+            sqlServerOptions.EnableRetryOnFailure(
                 maxRetryCount: 5,
                 maxRetryDelay: TimeSpan.FromSeconds(10),
-                errorCodesToAdd: null);
+                errorNumbersToAdd: null);
         }));
 
 // ─── 3. ASP.NET CORE IDENTITY ────────────────────────────────────────────────
@@ -186,6 +185,20 @@ builder.Services
                     context.Exception.Message);
                 return Task.CompletedTask;
             },
+            OnMessageReceived = context =>
+            {
+                var accessToken = context.Request.Query["access_token"];
+
+                // If the request is for our hub...
+                var path = context.HttpContext.Request.Path;
+                if (!string.IsNullOrEmpty(accessToken) &&
+                    path.StartsWithSegments("/hubs/notifications"))
+                {
+                    // Read the token out of the query string
+                    context.Token = accessToken;
+                }
+                return Task.CompletedTask;
+            }
         };
     });
 
@@ -197,6 +210,12 @@ builder.Services.AddAuthorization(options =>
     options.AddPolicy(AuthorizationPolicies.PremiumPatient, policy =>
     {
         policy.RequireRole(UserRoles.Patient);
+        policy.AddRequirements(new PremiumAccessRequirement());
+    });
+
+    options.AddPolicy(AuthorizationPolicies.PremiumDoctor, policy =>
+    {
+        policy.RequireRole(UserRoles.Doctor);
         policy.AddRequirements(new PremiumAccessRequirement());
     });
 });
@@ -217,6 +236,9 @@ builder.Services.AddScoped<IJwtTokenService, JwtTokenService>();
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddCascadingAuthenticationState();
 builder.Services.AddScoped<Microsoft.AspNetCore.Components.Authorization.AuthenticationStateProvider, MediAlert.Providers.JwtAuthenticationStateProvider>();
+builder.Services.AddScoped<MediAlert.Services.Notifications.INotificationService, MediAlert.Services.Notifications.NotificationService>();
+builder.Services.AddSingleton<Microsoft.AspNetCore.SignalR.IUserIdProvider, MediAlert.Hubs.CustomUserIdProvider>();
+builder.Services.AddSingleton<MediAlert.Services.Notifications.NotificationNotifier>();
 
 // ─── 7. CONTROLLERS ──────────────────────────────────────────────────────────
 // Registers all classes decorated with [ApiController].
@@ -231,6 +253,7 @@ builder.Services.AddControllers(options =>
 // DO NOT remove this — your teammates' Blazor pages depend on it.
 builder.Services.AddRazorComponents()
     .AddInteractiveServerComponents();
+builder.Services.AddSignalR();
 
 // ─── 9. SWAGGER / OPENAPI ────────────────────────────────────────────────────
 // Swagger generates interactive API documentation at /swagger.
@@ -329,6 +352,39 @@ using (var scope = app.Services.CreateScope())
 
         await DatabaseSeeder.SeedAsync(roleManager, userManager, logger);
         logger.LogInformation("Database seeding completed.");
+
+        // Ensure that if chaudharyhasnat786@gmail.com exists as a Doctor user, they have a record in the Doctors table
+        var doctorUser = await userManager.FindByEmailAsync("chaudharyhasnat786@gmail.com");
+        if (doctorUser != null)
+        {
+            var hasDoctorProfile = await dbContext.Doctors.AnyAsync(d => d.UserId == doctorUser.Id);
+            if (!hasDoctorProfile)
+            {
+                logger.LogInformation("Doctor profile missing for chaudharyhasnat786@gmail.com. Creating it now...");
+                dbContext.Doctors.Add(new Doctor
+                {
+                    DoctorId = Guid.NewGuid(),
+                    UserId = doctorUser.Id,
+                    LicenseNumber = "LIC-DEFAULT-786",
+                    Specialization = "Cardiology",
+                    Qualifications = "MBBS, MD",
+                    YearsOfExperience = 5,
+                    VerificationStatus = "Verified",
+                    CreatedAt = DateTime.UtcNow
+                });
+                await dbContext.SaveChangesAsync();
+                logger.LogInformation("Doctor profile created successfully.");
+            }
+        }
+
+        var patientsList = await dbContext.Patients.Include(p => p.User).ToListAsync();
+        foreach (var p in patientsList)
+        {
+            var subs = await dbContext.Subscriptions.Where(s => s.PatientId == p.PatientId).ToListAsync();
+            logger.LogInformation(">>> DATABASE PATIENT: Email={Email}, Subscriptions={Subs}", 
+                p?.User?.Email ?? "NoEmail", 
+                subs.Any() ? string.Join(", ", subs.Select(s => $"{s.Tier}:{s.Status}")) : "None");
+        }
     }
     catch (Exception ex)
     {
@@ -389,5 +445,6 @@ app.MapControllers();
 // Map Blazor components (handles all non-API routes)
 app.MapRazorComponents<App>()
     .AddInteractiveServerRenderMode();
+app.MapHub<MediAlert.Hubs.NotificationHub>("/hubs/notifications");
 
 app.Run();

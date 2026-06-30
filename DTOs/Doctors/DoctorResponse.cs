@@ -23,6 +23,11 @@ public sealed class DoctorResponse
   public bool IsVerified { get; set; }
 
   public string VerificationStatus { get; set; } = string.Empty;
+  
+  public string? ClinicName { get; set; }
+  public string? ContactInfo { get; set; }
+  public string? Biography { get; set; }
+  public string? ProfilePhotoUrl { get; set; }
 
   public DateTime CreatedAt { get; set; }
 

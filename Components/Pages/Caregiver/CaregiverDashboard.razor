@@ -1,4 +1,6 @@
 @page "/caregiver/dashboard"
+@page "/caregiver/patient/{SelectedPatientIdParam:guid}"
+@using Microsoft.AspNetCore.Authorization
 @rendermode InteractiveServer
 @using System.Net.Http.Headers
 @using System.Text.Json
@@ -11,9 +13,27 @@
 
 <section class="caregiver-page">
     <div class="caregiver-panel">
-        <div class="caregiver-header">
-            <p class="eyebrow">Caregiver View</p>
-            <h1>Your Linked Patients</h1>
+        @if (!isAuthorized)
+        {
+            <div class="d-flex flex-column align-items-center justify-content-center py-5" style="min-height: 300px;">
+                <div class="spinner-border text-primary mb-3" role="status">
+                    <span class="visually-hidden">Loading...</span>
+                </div>
+                <p class="text-muted">Verifying authorization...</p>
+            </div>
+        }
+        else
+        {
+            <div class="caregiver-header">
+            @if (SelectedPatientIdParam.HasValue)
+            {
+                <h1>Patient Dashboard</h1>
+            }
+            else
+            {
+                <h1>Caregiver Dashboard</h1>
+                <p>Manage your patients and monitor their compliance and alerts.</p>
+            }
         </div>
 
         @if (!string.IsNullOrWhiteSpace(statusMessage))
@@ -21,55 +41,63 @@
             <div class="status-box @(hasError ? "status-error" : "status-success")">@statusMessage</div>
         }
 
-        <div class="links-list">
-            @if (isLoading)
-            {
-                <p>Loading patients...</p>
-            }
-            else if (links.Count > 0)
-            {
-                <table class="table">
-                    <thead>
-                        <tr>
-                            <th>Patient Name</th>
-                            <th>Status</th>
-                            <th>Permission</th>
-                            <th>Requested At</th>
-                            <th>Action</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        @foreach (var link in links)
-                        {
+        @if (!SelectedPatientIdParam.HasValue)
+        {
+            <div class="links-section">
+                <h2>My Patients</h2>
+                @if (isLoading)
+                {
+                    <p>Loading your patients...</p>
+                }
+                else if (links.Any())
+                {
+                    <table class="table">
+                        <thead>
                             <tr>
-                                <td>@link.PatientFullName</td>
-                                <td><span class="badge @GetStatusClass(link.Status)">@link.Status</span></td>
-                                <td>@link.PermissionLevel</td>
-                                <td>@link.RequestedAt.ToString("g")</td>
-                                <td>
-                                    @if (link.Status == LinkStatuses.Pending)
-                                    {
-                                        <button class="btn btn-sm btn-primary mr-2" @onclick="() => ApproveLinkAsync(link.LinkId)">Approve</button>
-                                        <button class="btn btn-sm btn-danger" @onclick="() => RejectLinkAsync(link.LinkId)">Reject</button>
-                                    }
-                                    else if (link.Status == LinkStatuses.Approved)
-                                    {
-                                        <button class="btn btn-sm btn-secondary mr-2" @onclick="() => ViewPatientDashboard(link.PatientId)">View Dashboard</button>
-                                        <button class="btn btn-sm btn-danger" @onclick="() => RevokeLinkAsync(link.LinkId)">Revoke</button>
-                                    }
-                                </td>
+                                <th>Patient Name</th>
+                                <th>Status</th>
+                                <th>Requested At</th>
+                                <th>Actions</th>
                             </tr>
-                        }
-                    </tbody>
-                </table>
-            }
-            else
-            {
-                <p>You have no patient link requests or active patients.</p>
-            }
-        </div>
+                        </thead>
+                        <tbody>
+                            @foreach (var link in links)
+                            {
+                                <tr>
+                                    <td>@link.PatientFullName</td>
+                                    <td>
+                                        <span class="badge @(link.Status == LinkStatuses.Approved ? "bg-success" : link.Status == LinkStatuses.Pending ? "bg-warning text-dark" : "bg-danger")">
+                                            @link.Status
+                                        </span>
+                                    </td>
+                                    <td>@link.RequestedAt.ToString("g")</td>
+                                    <td>
+                                        <div class="d-flex flex-column gap-2">
+                                        @if (link.Status == LinkStatuses.Pending)
+                                        {
+                                            <button class="btn btn-sm btn-primary" style="width: 120px;" @onclick="() => ApproveLinkAsync(link.LinkId)">Approve</button>
+                                            <button class="btn btn-sm btn-danger" style="width: 120px;" @onclick="() => RejectLinkAsync(link.LinkId)">Reject</button>
+                                        }
+                                        else if (link.Status == LinkStatuses.Approved)
+                                        {
+                                            <a class="btn btn-sm btn-secondary" style="width: 120px;" href="/caregiver/patient/@link.PatientId" target="_blank">View Dashboard</a>
+                                            <button class="btn btn-sm btn-danger" style="width: 120px;" @onclick="() => RevokeLinkAsync(link.LinkId)">Revoke</button>
+                                        }
+                                        </div>
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                }
+                else
+                {
+                    <p>You have no patient link requests or active patients.</p>
+                }
+            </div>
+        }
 
-        @if (selectedPatientId.HasValue && dashboardData != null)
+        @if ((SelectedPatientIdParam.HasValue || selectedPatientId.HasValue) && dashboardData != null)
         {
             <div class="patient-dashboard">
                 <h2>Dashboard for @dashboardData.PatientFullName</h2>
@@ -121,19 +149,71 @@
                             <p>No upcoming doses today.</p>
                         }
                     </div>
+
+                    <div class="dashboard-card">
+                        <h3>Upcoming Consultations</h3>
+                        @if (dashboardData.UpcomingAppointments.Count > 0)
+                        {
+                            <ul>
+                                @foreach (var appt in dashboardData.UpcomingAppointments)
+                                {
+                                    <li class="mb-3 list-unstyled">
+                                        <div class="border rounded p-3 bg-white shadow-sm">
+                                            <div class="d-flex justify-content-between align-items-start mb-2">
+                                                <div>
+                                                    <h6 class="mb-0 fw-bold text-primary">Dr. @appt.DoctorFullName</h6>
+                                                    <small class="text-muted">@appt.AppointmentType</small>
+                                                </div>
+                                                <span class="badge @(appt.Status == "Scheduled" ? "bg-success" : "bg-secondary")">@appt.Status</span>
+                                            </div>
+                                            <div class="d-flex align-items-center text-muted small">
+                                                <i class="bi bi-calendar-event me-2"></i>
+                                                @appt.ScheduledDateTime.ToLocalTime().ToString("MMM dd, yyyy h:mm tt")
+                                            </div>
+                                            @if (!string.IsNullOrEmpty(appt.ZoomMeetingUrl))
+                                            {
+                                                <a class="btn btn-sm btn-outline-primary w-100 mt-1" href="@appt.ZoomMeetingUrl" target="_blank">
+                                                    <i class="bi bi-box-arrow-up-right me-1"></i> Join Meeting
+                                                </a>
+                                            }
+                                        </div>
+                                    </li>
+                                }
+                            </ul>
+                        }
+                        else
+                        {
+                            <p>No upcoming consultations scheduled.</p>
+                        }
+                    </div>
                 </div>
+
                 <div class="mt-4 dashboard-actions">
                     <button class="btn btn-primary" @onclick="RefreshDashboard">
                         <span class="bi bi-arrow-clockwise mr-2"></span> Refresh Data
                     </button>
-                    <button class="btn btn-secondary ml-2" @onclick="CloseDashboard">Close Dashboard</button>
+                    <button class="btn btn-outline-secondary ms-2" @onclick="DownloadPdfAsync" disabled="@isDownloadingPdf">
+                        <i class="bi bi-file-earmark-pdf me-2"></i> @(isDownloadingPdf ? "Downloading..." : "Download PDF Report")
+                    </button>
+                    @if (!SelectedPatientIdParam.HasValue)
+                    {
+                        <button class="btn btn-secondary ms-2" @onclick="CloseDashboard">Go Back</button>
+                    }
+                    else
+                    {
+                        <a class="btn btn-secondary ms-2" href="/caregiver/dashboard">Go Back</a>
+                    }
                 </div>
             </div>
+        }
         }
     </div>
 </section>
 
 @code {
+    [Parameter]
+    public Guid? SelectedPatientIdParam { get; set; }
+
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
     private List<CaregiverPatientLinkResponse> links = [];
@@ -149,9 +229,10 @@
             if (selectedWindowDays != value)
             {
                 selectedWindowDays = value;
-                if (selectedPatientId.HasValue)
+                var targetId = SelectedPatientIdParam ?? selectedPatientId;
+                if (targetId.HasValue)
                 {
-                    _ = ViewPatientDashboard(selectedPatientId.Value);
+                    _ = ViewPatientDashboard(targetId.Value);
                 }
             }
         }
@@ -161,13 +242,49 @@
     private string? statusMessage;
     private bool hasError;
     private bool isLoading;
+    private bool isDownloadingPdf;
+    private bool isAuthorized;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (isAuthorized)
+        {
+            if (SelectedPatientIdParam.HasValue)
+            {
+                await ViewPatientDashboard(SelectedPatientIdParam.Value);
+            }
+            else
+            {
+                selectedPatientId = null;
+                dashboardData = null;
+                await LoadLinksAsync();
+            }
+        }
+    }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         if (firstRender)
         {
             token = await JS.InvokeAsync<string?>("localStorage.getItem", "medialert_token");
-            await LoadLinksAsync();
+            var role = await JS.InvokeAsync<string?>("localStorage.getItem", "medialert_role");
+            
+            if (string.IsNullOrWhiteSpace(token) || role != "Caregiver")
+            {
+                Navigation.NavigateTo("/login");
+                return;
+            }
+
+            isAuthorized = true;
+
+            if (SelectedPatientIdParam.HasValue)
+            {
+                await ViewPatientDashboard(SelectedPatientIdParam.Value);
+            }
+            else
+            {
+                await LoadLinksAsync();
+            }
             StateHasChanged();
         }
     }
@@ -298,6 +415,47 @@
         if (selectedPatientId.HasValue)
         {
             await ViewPatientDashboard(selectedPatientId.Value);
+        }
+    }
+    
+    private async Task DownloadPdfAsync()
+    {
+        if (!selectedPatientId.HasValue) return;
+
+        isDownloadingPdf = true;
+        statusMessage = null;
+        hasError = false;
+
+        try
+        {
+            using var http = CreateHttpClient();
+            // Default to current month/year for the caregiver download
+            var month = DateTime.Now.Month;
+            var year = DateTime.Now.Year;
+
+            var response = await http.GetAsync($"api/v1/Reports/monthly/pdf?month={month}&year={year}&patientId={selectedPatientId.Value}");
+
+            if (!response.IsSuccessStatusCode)
+            {
+                var body = await response.Content.ReadAsStringAsync();
+                ShowError($"Could not generate PDF: {(int)response.StatusCode}. {body}");
+                return;
+            }
+
+            var bytes = await response.Content.ReadAsByteArrayAsync();
+            var base64 = Convert.ToBase64String(bytes);
+            var filename = $"ComplianceReport_{year}_{month:D2}.pdf";
+
+            await JS.InvokeVoidAsync("downloadFileFromBase64", base64, filename, "application/pdf");
+            statusMessage = $"{filename} downloaded successfully.";
+        }
+        catch (Exception ex)
+        {
+            ShowError("Error downloading PDF: " + ex.Message);
+        }
+        finally
+        {
+            isDownloadingPdf = false;
         }
     }
     

@@ -58,13 +58,15 @@
                             <td>
                                 @if (user.Role != "Admin")
                                 {
-                                    <button class="btn @(user.IsSuspended ? "btn-success" : "btn-warning") btn-sm" 
-                                            @onclick="() => ToggleSuspensionAsync(user.UserId)">
-                                        @(user.IsSuspended ? "Reactivate" : "Suspend")
-                                    </button>
-                                    <button class="btn btn-danger btn-sm" @onclick="() => ConfirmDeleteAsync(user.UserId)">
-                                        Delete
-                                    </button>
+                                    <div class="d-flex flex-column gap-2" style="width: 100px;">
+                                        <button class="btn @(user.IsSuspended ? "btn-success" : "btn-warning") btn-sm w-100" 
+                                                @onclick="() => ToggleSuspensionAsync(user.UserId)">
+                                            @(user.IsSuspended ? "Reactivate" : "Suspend")
+                                        </button>
+                                        <button class="btn btn-danger btn-sm w-100" @onclick="() => ConfirmDeleteAsync(user.UserId)">
+                                            Delete
+                                        </button>
+                                    </div>
                                 }
                             </td>
                         </tr>

@@ -22,7 +22,7 @@ public class AppointmentsController : ControllerBase
     }
 
     [HttpGet]
-    [Authorize(Policy = AuthorizationPolicies.PremiumPatient)]
+    [Authorize(Roles = UserRoles.Patient)]
     public async Task<IActionResult> GetMyAppointments(CancellationToken cancellationToken)
     {
         var patientId = GetUserId();
@@ -31,7 +31,7 @@ public class AppointmentsController : ControllerBase
     }
 
     [HttpPost]
-    [Authorize(Policy = AuthorizationPolicies.PremiumPatient)]
+    [Authorize(Roles = UserRoles.Patient)]
     public async Task<IActionResult> BookAppointment([FromBody] CreateAppointmentRequest request, CancellationToken cancellationToken)
     {
         var patientId = GetUserId();
@@ -40,7 +40,7 @@ public class AppointmentsController : ControllerBase
     }
 
     [HttpPut("{appointmentId}/reschedule")]
-    [Authorize(Policy = AuthorizationPolicies.PremiumPatient)]
+    [Authorize(Roles = UserRoles.Patient)]
     public async Task<IActionResult> RescheduleAppointment(Guid appointmentId, [FromBody] DateTime newTime, CancellationToken cancellationToken)
     {
         var patientId = GetUserId();
@@ -49,7 +49,7 @@ public class AppointmentsController : ControllerBase
     }
 
     [HttpDelete("{appointmentId}")]
-    [Authorize(Policy = AuthorizationPolicies.PremiumPatient)]
+    [Authorize(Roles = UserRoles.Patient)]
     public async Task<IActionResult> CancelAppointment(Guid appointmentId, CancellationToken cancellationToken)
     {
         var patientId = GetUserId();
@@ -58,7 +58,7 @@ public class AppointmentsController : ControllerBase
     }
 
     [HttpPost("refills/generate")]
-    [Authorize(Policy = AuthorizationPolicies.PremiumPatient)]
+    [Authorize(Roles = UserRoles.Patient)]
     public async Task<IActionResult> GenerateRefills(CancellationToken cancellationToken)
     {
         var patientId = GetUserId();
@@ -67,7 +67,7 @@ public class AppointmentsController : ControllerBase
     }
 
     [HttpGet("refills")]
-    [Authorize(Policy = AuthorizationPolicies.PremiumPatient)]
+    [Authorize(Roles = UserRoles.Patient)]
     public async Task<IActionResult> GetMyRefills(CancellationToken cancellationToken)
     {
         var patientId = GetUserId();
@@ -76,7 +76,7 @@ public class AppointmentsController : ControllerBase
     }
 
     [HttpPut("refills/{reminderId}/acknowledge")]
-    [Authorize(Policy = AuthorizationPolicies.PremiumPatient)]
+    [Authorize(Roles = UserRoles.Patient)]
     public async Task<IActionResult> AcknowledgeRefill(Guid reminderId, CancellationToken cancellationToken)
     {
         var patientId = GetUserId();
@@ -85,10 +85,9 @@ public class AppointmentsController : ControllerBase
     }
 
     [HttpPost("{appointmentId}/notes")]
-    [Authorize(Policy = AuthorizationPolicies.PremiumPatient)] // Both patient and doctor can be PremiumPatient role? Wait, notes are by doctor, but let's allow it for simplicity since the UI policy is PremiumPatient on the page.
+    [Authorize(Roles = UserRoles.Doctor)]
     public async Task<IActionResult> SaveNotes(Guid appointmentId, [FromBody] string notes, CancellationToken cancellationToken)
     {
-        // Typically a Doctor does this, but for this demo, we allow anyone authorized to save notes.
         var result = await _appointmentService.SaveConsultationNoteAsync(appointmentId, notes, cancellationToken);
         return ToActionResult(result);
     }
