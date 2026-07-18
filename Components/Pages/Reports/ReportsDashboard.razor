@@ -1,230 +1,513 @@
 @page "/reports/dashboard"
 @rendermode InteractiveServer
-@using System.Net.Http.Headers
-@using System.Text.Json
-@using MediAlert.DTOs.Compliance
 @inject NavigationManager Navigation
-@inject IJSRuntime JS
 
 <PageTitle>Reports Dashboard</PageTitle>
 
-<section class="reports-page">
-    <div class="reports-panel">
-        <div class="reports-header">
-            <p class="eyebrow">Module 8</p>
-            <h1>Reports Dashboard</h1>
-            <p class="subtitle">Generate and review your medication compliance reports.</p>
-        </div>
-
-        @if (!string.IsNullOrWhiteSpace(statusMessage))
-        {
-            <div class="status-box @(hasError ? "status-error" : "status-success")">@statusMessage</div>
-        }
-
-        <div class="controls-section">
-            <h2>Generate Report</h2>
-            <div class="filter-row">
-                <div class="field-group">
-                    <label for="reportMonth">Month</label>
-                    <select id="reportMonth" class="form-control" @bind="selectedMonth">
-                        @for (int m = 1; m <= 12; m++)
-                        {
-                            var label = new DateTime(2000, m, 1).ToString("MMMM");
-                            <option value="@m">@label</option>
-                        }
-                    </select>
-                </div>
-                <div class="field-group">
-                    <label for="reportYear">Year</label>
-                    <select id="reportYear" class="form-control" @bind="selectedYear">
-                        @for (int y = DateTime.Now.Year; y >= DateTime.Now.Year - 3; y--)
-                        {
-                            <option value="@y">@y</option>
-                        }
-                    </select>
-                </div>
-                <div class="field-group field-actions">
-                    <button class="btn btn-primary" @onclick="LoadReportAsync" disabled="@isLoading">
-                        @(isLoading ? "Generating..." : "Generate Report")
-                    </button>
-                </div>
-            </div>
-        </div>
-
-        @if (report != null)
-        {
-            <div class="report-section">
-                <div class="report-title-bar">
-                    <h2>Compliance Report — @(new DateTime(selectedYear, selectedMonth, 1).ToString("MMMM yyyy"))</h2>
-                    <a href="/reports/pdf?month=@selectedMonth&year=@selectedYear" class="btn btn-outline-primary">
-                        Download PDF
-                    </a>
-                </div>
-
-                <div class="stats-grid">
-                    <div class="stat-card primary">
-                        <p class="stat-label">Overall Compliance</p>
-                        <p class="stat-value">@report.OverallCompliancePercentage%</p>
-                    </div>
-                    <div class="stat-card success">
-                        <p class="stat-label">Doses Taken</p>
-                        <p class="stat-value">@report.TakenDoses</p>
-                    </div>
-                    <div class="stat-card warning">
-                        <p class="stat-label">Doses Missed</p>
-                        <p class="stat-value">@report.MissedDoses</p>
-                    </div>
-                    <div class="stat-card info">
-                        <p class="stat-label">Doses Skipped</p>
-                        <p class="stat-value">@report.SkippedDoses</p>
-                    </div>
-                    <div class="stat-card neutral">
-                        <p class="stat-label">Delayed Doses</p>
-                        <p class="stat-value">@report.DelayedDoses</p>
-                    </div>
-                    <div class="stat-card neutral">
-                        <p class="stat-label">Total Scheduled</p>
-                        <p class="stat-value">@report.TotalScheduledDoses</p>
-                    </div>
-                </div>
-
-                @if (!string.IsNullOrWhiteSpace(report.Recommendations))
-                {
-                    <div class="recommendations-box">
-                        <h3>Recommendations</h3>
-                        <p>@report.Recommendations</p>
-                    </div>
-                }
-
-                @if (report.MedicationSummaries?.Count > 0)
-                {
-                    <div class="med-table-section">
-                        <h3>Per-Medication Breakdown</h3>
-                        <table class="table">
-                            <thead>
-                                <tr>
-                                    <th>Medication</th>
-                                    <th>Total Doses</th>
-                                    <th>Taken</th>
-                                    <th>Missed</th>
-                                    <th>Compliance %</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                @foreach (var med in report.MedicationSummaries)
-                                {
-                                    <tr>
-                                        <td>@med.DrugName</td>
-                                        <td>@med.TotalScheduledDoses</td>
-                                        <td>@med.TakenDoses</td>
-                                        <td>@med.MissedDoses</td>
-                                        <td>
-                                            <div class="progress-bar-wrapper">
-                                                <div class="progress-bar-bg">
-                                                    <div class="progress-bar-fill @GetProgressClass(med.CompliancePercentage)"
-                                                         style="width:@med.CompliancePercentage%"></div>
-                                                </div>
-                                                <span>@med.CompliancePercentage%</span>
-                                            </div>
-                                        </td>
-                                    </tr>
-                                }
-                            </tbody>
-                        </table>
-                    </div>
-                }
-
-                @if (report.Trends?.Count > 0)
-                {
-                    <div class="trends-section">
-                        <h3>Daily Trend</h3>
-                        <div class="trend-bar-chart">
-                            @foreach (var trend in report.Trends.TakeLast(14))
-                            {
-                                <div class="trend-day">
-                                    <div class="trend-bar-bg">
-                                        <div class="trend-bar-fill @GetProgressClass((decimal)trend.CompliancePercentage)"
-                                             style="height:@trend.CompliancePercentage%;"></div>
-                                    </div>
-                                    <span class="trend-date">@trend.Date.ToString("dd")</span>
-                                </div>
-                            }
-                        </div>
-                    </div>
-                }
-            </div>
-        }
-    </div>
-</section>
-
-@code {
-    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
-
-    private ComplianceReportResponse? report;
-    private string? token;
-    private string? statusMessage;
-    private bool hasError;
-    private bool isLoading;
-    private int selectedMonth = DateTime.Now.Month;
-    private int selectedYear = DateTime.Now.Year;
-
-    protected override async Task OnAfterRenderAsync(bool firstRender)
-    {
-        if (firstRender)
-        {
-            token = await JS.InvokeAsync<string?>("localStorage.getItem", "medialert_token");
-            await LoadReportAsync();
-            StateHasChanged();
-        }
+<style>
+    .reports-wrapper {
+        min-height: 100vh;
+        background: linear-gradient(135deg, #f0f4ff 0%, #faf5ff 50%, #f0fdf4 100%);
+        padding: 2.5rem 1.5rem;
+        font-family: 'Inter', 'Segoe UI', sans-serif;
     }
 
-    private async Task LoadReportAsync()
-    {
-        isLoading = true;
-        statusMessage = null;
-        hasError = false;
-        report = null;
+    /* ── Page Header ── */
+    .reports-hero {
+        text-align: center;
+        margin-bottom: 2.5rem;
+    }
 
-        try
-        {
-            if (string.IsNullOrWhiteSpace(token)) return;
+    .reports-hero-badge {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.4rem;
+        background: linear-gradient(135deg, #6366f1, #8b5cf6);
+        color: #fff;
+        font-size: 0.72rem;
+        font-weight: 700;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        padding: 0.3rem 0.9rem;
+        border-radius: 99px;
+        margin-bottom: 0.9rem;
+    }
 
-            using var http = CreateHttpClient();
-            var response = await http.GetAsync($"api/v1/Reports/compliance?month={selectedMonth}&year={selectedYear}");
+    .reports-hero h1 {
+        font-size: 2.1rem;
+        font-weight: 800;
+        color: #1e1b4b;
+        margin-bottom: 0.4rem;
+        letter-spacing: -0.02em;
+    }
 
-            if (!response.IsSuccessStatusCode)
+    .reports-hero p {
+        color: #6b7280;
+        font-size: 1rem;
+        margin: 0;
+    }
+
+    /* ── Grid ── */
+    .reports-grid {
+        display: grid;
+        grid-template-columns: 1fr 340px;
+        gap: 1.5rem;
+        max-width: 900px;
+        margin: 0 auto;
+    }
+
+    @@media (max-width: 768px) {
+        .reports-grid { grid-template-columns: 1fr; }
+        .reports-hero h1 { font-size: 1.4rem; }
+        .reports-hero { margin-bottom: 1.25rem; }
+        .reports-wrapper { padding: 1rem 0.75rem; }
+        .rpt-card { padding: 1.25rem; }
+        .included-card { padding: 1.25rem; }
+        .rpt-select { min-width: 100%; }
+        /* Date range row — ensure full width so year is never clipped */
+        .month-year-row {
+            grid-template-columns: 1fr 1fr;
+            gap: 0.5rem;
+        }
+        .rpt-toggle-row { padding: 0.65rem 0.85rem; }
+    }
+
+    /* ── Cards ── */
+    .rpt-card {
+        background: #fff;
+        border-radius: 1.25rem;
+        box-shadow: 0 4px 24px rgba(99,102,241,0.07), 0 1px 4px rgba(0,0,0,0.05);
+        padding: 2rem;
+        border: 1px solid rgba(99,102,241,0.08);
+    }
+
+    .rpt-card-title {
+        font-size: 1.05rem;
+        font-weight: 700;
+        color: #1e1b4b;
+        margin-bottom: 1.5rem;
+        display: flex;
+        align-items: center;
+        gap: 0.5rem;
+    }
+
+    .rpt-card-title i {
+        color: #6366f1;
+        font-size: 1rem;
+    }
+
+    /* ── Type Toggle ── */
+    .type-toggle {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        background: #f3f4f6;
+        border-radius: 0.75rem;
+        padding: 4px;
+        margin-bottom: 1.5rem;
+        gap: 4px;
+    }
+
+    .type-toggle-btn {
+        border: none;
+        background: transparent;
+        padding: 0.55rem 1rem;
+        border-radius: 0.55rem;
+        font-size: 0.88rem;
+        font-weight: 600;
+        color: #6b7280;
+        cursor: pointer;
+        transition: all 0.2s ease;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 0.4rem;
+    }
+
+    .type-toggle-btn.active {
+        background: #fff;
+        color: #6366f1;
+        box-shadow: 0 2px 8px rgba(99,102,241,0.15);
+    }
+
+    /* ── Form Fields ── */
+    .rpt-label {
+        display: block;
+        font-size: 0.78rem;
+        font-weight: 700;
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+        color: #9ca3af;
+        margin-bottom: 0.45rem;
+    }
+
+    .rpt-select {
+        width: 100%;
+        padding: 0.65rem 1rem;
+        border: 1.5px solid #e5e7eb;
+        border-radius: 0.65rem;
+        font-size: 0.9rem;
+        color: #374151;
+        background: #fff;
+        appearance: none;
+        background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath fill='%236b7280' d='M6 8L1 3h10z'/%3E%3C/svg%3E");
+        background-repeat: no-repeat;
+        background-position: right 0.9rem center;
+        cursor: pointer;
+        transition: border-color 0.2s, box-shadow 0.2s;
+        margin-bottom: 1.25rem;
+    }
+
+    .rpt-select:focus {
+        outline: none;
+        border-color: #6366f1;
+        box-shadow: 0 0 0 3px rgba(99,102,241,0.12);
+    }
+
+    .month-year-row {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 0.75rem;
+    }
+
+    /* ── Toggle Switch ── */
+    .rpt-toggle-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        background: linear-gradient(135deg, #f5f3ff, #ede9fe);
+        border: 1px solid #ddd6fe;
+        border-radius: 0.85rem;
+        padding: 0.85rem 1.1rem;
+        margin-bottom: 1.5rem;
+        cursor: pointer;
+        transition: box-shadow 0.2s;
+    }
+
+    .rpt-toggle-row:hover {
+        box-shadow: 0 2px 10px rgba(99,102,241,0.12);
+    }
+
+    .rpt-toggle-label {
+        display: flex;
+        flex-direction: column;
+        gap: 0.15rem;
+    }
+
+    .rpt-toggle-label span {
+        font-size: 0.9rem;
+        font-weight: 600;
+        color: #4c1d95;
+    }
+
+    .rpt-toggle-label small {
+        font-size: 0.75rem;
+        color: #7c3aed;
+        opacity: 0.8;
+    }
+
+    .toggle-switch {
+        position: relative;
+        width: 44px;
+        height: 24px;
+        flex-shrink: 0;
+    }
+
+    .toggle-switch input {
+        opacity: 0;
+        width: 0;
+        height: 0;
+        position: absolute;
+    }
+
+    .toggle-track {
+        position: absolute;
+        inset: 0;
+        background: #d1d5db;
+        border-radius: 99px;
+        transition: background 0.25s;
+        cursor: pointer;
+    }
+
+    .toggle-track::after {
+        content: '';
+        position: absolute;
+        top: 3px;
+        left: 3px;
+        width: 18px;
+        height: 18px;
+        background: #fff;
+        border-radius: 50%;
+        transition: transform 0.25s;
+        box-shadow: 0 1px 3px rgba(0,0,0,0.2);
+    }
+
+    .toggle-switch input:checked + .toggle-track {
+        background: linear-gradient(135deg, #6366f1, #8b5cf6);
+    }
+
+    .toggle-switch input:checked + .toggle-track::after {
+        transform: translateX(20px);
+    }
+
+    /* ── Generate Button ── */
+    .generate-btn {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 0.6rem;
+        width: 100%;
+        padding: 0.9rem 1.5rem;
+        background: linear-gradient(135deg, #6366f1 0%, #8b5cf6 100%);
+        color: #fff;
+        border: none;
+        border-radius: 0.85rem;
+        font-size: 0.95rem;
+        font-weight: 700;
+        cursor: pointer;
+        text-decoration: none;
+        transition: transform 0.15s, box-shadow 0.15s;
+        box-shadow: 0 4px 16px rgba(99,102,241,0.35);
+    }
+
+    .generate-btn:hover {
+        transform: translateY(-2px);
+        box-shadow: 0 8px 24px rgba(99,102,241,0.45);
+        color: #fff;
+        text-decoration: none;
+    }
+
+    .generate-btn:active {
+        transform: translateY(0);
+    }
+
+    /* ── What's Included Card ── */
+    .included-card {
+        background: #fff;
+        border-radius: 1.25rem;
+        padding: 2rem;
+        color: #374151;
+        border: 1px solid rgba(99,102,241,0.08);
+        box-shadow: 0 4px 24px rgba(99,102,241,0.07), 0 1px 4px rgba(0,0,0,0.05);
+    }
+
+    .included-title {
+        font-size: 0.72rem;
+        font-weight: 700;
+        letter-spacing: 0.1em;
+        text-transform: uppercase;
+        color: #6366f1;
+        margin-bottom: 1.2rem;
+        display: flex;
+        align-items: center;
+        gap: 0.5rem;
+    }
+
+    .included-list {
+        list-style: none;
+        padding: 0;
+        margin: 0 0 1.5rem 0;
+        display: flex;
+        flex-direction: column;
+        gap: 0.75rem;
+    }
+
+    .included-list li {
+        display: flex;
+        align-items: center;
+        gap: 0.6rem;
+        font-size: 0.88rem;
+        color: #4b5563;
+        font-weight: 500;
+    }
+
+    .included-list li::before {
+        content: '';
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: linear-gradient(135deg, #6366f1, #8b5cf6);
+        flex-shrink: 0;
+    }
+
+    .included-divider {
+        border: none;
+        border-top: 1px solid #e5e7eb;
+        margin: 1.25rem 0;
+    }
+
+    .included-stat {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 0.75rem;
+    }
+
+    .stat-pill {
+        background: #f5f3ff;
+        border: 1px solid #ddd6fe;
+        border-radius: 0.65rem;
+        padding: 0.65rem 0.8rem;
+        text-align: center;
+    }
+
+    .stat-pill .stat-val {
+        font-size: 1.2rem;
+        font-weight: 800;
+        color: #6366f1;
+        display: block;
+    }
+
+    .stat-pill .stat-lbl {
+        font-size: 0.7rem;
+        color: #8b5cf6;
+        font-weight: 500;
+    }
+</style>
+
+<div class="reports-wrapper">
+    <div class="reports-hero">
+        <h1>Medication Reports</h1>
+        <p>Generate detailed summaries of your medication consistency &amp; adherence.</p>
+    </div>
+
+    <!-- Grid -->
+    <div class="reports-grid">
+
+        <!-- Left: Configure -->
+        <div class="rpt-card">
+            <div class="rpt-card-title">
+                <i class="bi bi-sliders"></i>
+                Configure Report
+            </div>
+
+            <!-- Type Toggle -->
+            <div class="type-toggle">
+                <button type="button"
+                        class="type-toggle-btn @(reportType == "weekly" ? "active" : "")"
+                        @onclick='() => SetReportType("weekly")'>
+                    <i class="bi bi-calendar-week"></i> Weekly
+                </button>
+                <button type="button"
+                        class="type-toggle-btn @(reportType == "monthly" ? "active" : "")"
+                        @onclick='() => SetReportType("monthly")'>
+                    <i class="bi bi-calendar-month"></i> Monthly
+                </button>
+            </div>
+
+            <!-- Date Selection -->
+            @if (reportType == "monthly")
             {
-                var error = await response.Content.ReadFromJsonAsync<ComplianceErrorResponse>(JsonOptions);
-                ShowError(error?.Message ?? $"Failed: {(int)response.StatusCode}");
-                return;
+                <div class="month-year-row">
+                    <div>
+                        <label class="rpt-label">Month</label>
+                        <select class="rpt-select" @bind="selectedMonth">
+                            @for (int num = 1; num <= 12; num++)
+                            {
+                                string textContent = new DateTime(2000, num, 1).ToString("MMMM");
+                                <option value="@num">@textContent</option>
+                            }
+                        </select>
+                    </div>
+                    <div>
+                        <label class="rpt-label">Year</label>
+                        <select class="rpt-select" @bind="selectedYear">
+                            @for (int num2 = DateTime.Now.Year; num2 >= DateTime.Now.Year - 3; num2--)
+                            {
+                                <option value="@num2">@num2</option>
+                            }
+                        </select>
+                    </div>
+                </div>
+            }
+            else
+            {
+                <div>
+                    <label class="rpt-label">Select Week Range</label>
+                    <select class="rpt-select" @bind="selectedWeekOffset">
+                        <option value="0">@GetWeekRangeLabel(0) — This Week</option>
+                        <option value="1">@GetWeekRangeLabel(1) — Last Week</option>
+                        <option value="2">@GetWeekRangeLabel(2) — 2 Weeks Ago</option>
+                        <option value="3">@GetWeekRangeLabel(3) — 3 Weeks Ago</option>
+                    </select>
+                </div>
             }
 
-            report = await response.Content.ReadFromJsonAsync<ComplianceReportResponse>(JsonOptions);
-        }
-        catch (Exception ex)
-        {
-            ShowError(ex.Message);
-        }
-        finally
-        {
-            isLoading = false;
-        }
+            <!-- Interaction Toggle -->
+            <label class="rpt-toggle-row" for="includeInteractions">
+                <div class="rpt-toggle-label">
+                    <span>Include Interaction Reports</span>
+                    <small>Appends saved drug interaction data</small>
+                </div>
+                <div class="toggle-switch">
+                    <input type="checkbox" id="includeInteractions" @bind="includeInteractions" />
+                    <div class="toggle-track"></div>
+                </div>
+            </label>
+
+            <!-- Generate Button -->
+            <a class="generate-btn" href="@GetReportViewUrl()" target="_blank">
+                <i class="bi bi-lightning-charge-fill"></i>
+                Generate &amp; View Report
+            </a>
+        </div>
+
+        <!-- Right: What's Included -->
+        <div class="included-card">
+            <div class="included-title">
+                <i class="bi bi-list-check"></i>
+                What's Included
+            </div>
+            <ul class="included-list">
+                <li>Overall medication consistency score</li>
+                <li>Dose-by-dose breakdown</li>
+                <li>Per-medication adherence analysis</li>
+                <li>Daily trend chart</li>
+                <li>Saved drug interaction reports</li>
+            </ul>
+
+            <hr class="included-divider" />
+
+            <div class="included-stat">
+                <div class="stat-pill">
+                    <span class="stat-val">PDF</span>
+                    <span class="stat-lbl">Format</span>
+                </div>
+                <div class="stat-pill">
+                    <span class="stat-val">Live</span>
+                    <span class="stat-lbl">Data</span>
+                </div>
+            </div>
+        </div>
+
+    </div>
+</div>
+
+@code {
+    private string reportType = "weekly";
+    private int selectedMonth = DateTime.Now.Month;
+    private int selectedYear = DateTime.Now.Year;
+    private int selectedWeekOffset;
+    private bool includeInteractions = true;
+
+    private void SetReportType(string type)
+    {
+        reportType = type;
     }
 
-    private HttpClient CreateHttpClient()
+    private string GetReportViewUrl()
     {
-        var http = new HttpClient { BaseAddress = new Uri(Navigation.BaseUri) };
-        if (!string.IsNullOrWhiteSpace(token))
-            http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
-        return http;
+        if (reportType != "monthly")
+        {
+            return $"/reports/view?type=weekly&weekOffset={selectedWeekOffset}&includeInteractions={includeInteractions}";
+        }
+        return $"/reports/view?type=monthly&month={selectedMonth}&year={selectedYear}&includeInteractions={includeInteractions}";
     }
 
-    private void ShowError(string message) { hasError = true; statusMessage = message; }
-
-    private string GetProgressClass(decimal pct) => pct switch
+    private string GetWeekRangeLabel(int offset)
     {
-        >= 80 => "fill-success",
-        >= 50 => "fill-warning",
-        _ => "fill-danger"
-    };
+        DateOnly dateOnly = DateOnly.FromDateTime(DateTime.UtcNow);
+        int num = (int)(7 + (dateOnly.DayOfWeek - 1)) % 7;
+        DateOnly value = dateOnly.AddDays(-num).AddDays(-7 * offset);
+        DateOnly value2 = value.AddDays(6);
+        return $"{value:MMM dd} – {value2:MMM dd, yyyy}";
+    }
 }

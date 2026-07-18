@@ -15,4 +15,22 @@ public sealed class OpenFdaDrugSearchItem
     public List<string> BoxedWarnings { get; set; } = [];
     public List<string> Contraindications { get; set; } = [];
     public List<string> DrugInteractions { get; set; } = [];
+
+    // Expanded properties for full safety report
+    public List<string> ActiveIngredients { get; set; } = [];
+    public List<string> Ndcs { get; set; } = [];
+    public List<string> DosageForms { get; set; } = [];
+    public List<string> PurposeAndIndications { get; set; } = [];
+    public List<string> DosageAndAdministration { get; set; } = [];
+    public List<string> AdverseReactions { get; set; } = [];
+    public string AdverseEventsCount { get; set; } = "None reported";
+    public List<string> PregnancyInformation { get; set; } = [];
+    public List<string> StorageInstructions { get; set; } = [];
+    public string Recalls { get; set; } = "No active recalls registered.";
+    public List<string> ProductPackaging { get; set; } = [];
+    public List<string> ProductStrength { get; set; } = [];
+    public List<string> InactiveIngredients { get; set; } = [];
+    public List<string> PharmClasses { get; set; } = [];
+    public List<string> SafetyChanges { get; set; } = [];
+    public List<string> ApprovalRegulatory { get; set; } = [];
 }

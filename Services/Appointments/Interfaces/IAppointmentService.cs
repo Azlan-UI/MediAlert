@@ -12,4 +12,6 @@ public interface IAppointmentService
     Task<AppointmentServiceResult<List<RefillReminderDto>>> GetPatientRefillsAsync(Guid patientId, CancellationToken cancellationToken = default);
     Task<AppointmentServiceResult<List<AppointmentSummaryResponse>>> GetPatientAppointmentsAsync(Guid patientId, CancellationToken cancellationToken = default);
     Task<AppointmentServiceResult<bool>> SaveConsultationNoteAsync(Guid appointmentId, string notes, CancellationToken cancellationToken = default);
+    Task<AppointmentServiceResult<bool>> UpdateConsultationStatusAsync(Guid appointmentId, string status, CancellationToken cancellationToken = default);
+    Task<AppointmentServiceResult<bool>> MarkLinkOpenedAsync(Guid appointmentId, CancellationToken cancellationToken = default);
 }

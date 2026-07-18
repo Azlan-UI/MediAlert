@@ -97,114 +97,215 @@
             </div>
         }
 
-        @if ((SelectedPatientIdParam.HasValue || selectedPatientId.HasValue) && dashboardData != null)
+        @if (SelectedPatientIdParam.HasValue || selectedPatientId.HasValue)
         {
-            <div class="patient-dashboard">
-                <h2>Dashboard for @dashboardData.PatientFullName</h2>
-                
-                <div class="dashboard-grid">
-                    <div class="dashboard-card">
-                        <div class="d-flex justify-content-between align-items-center mb-3">
-                            <h3 class="mb-0">Compliance Overview</h3>
-                            <select class="form-select form-select-sm w-auto" @bind="SelectedWindowDays">
-                                <option value="7">7 Days</option>
-                                <option value="14">14 Days</option>
-                                <option value="30">30 Days</option>
-                            </select>
+            @if (isDashboardLoading && dashboardData == null)
+            {
+                <div class="d-flex flex-column align-items-center justify-content-center py-5" style="min-height: 300px;">
+                    <div class="spinner-border text-primary mb-3" role="status">
+                        <span class="visually-hidden">Loading...</span>
+                    </div>
+                    <p class="text-muted">Loading Patient Dashboard...</p>
+                </div>
+            }
+            else if (dashboardData != null)
+            {
+                <div class="patient-dashboard">
+                    <h2>Dashboard for @dashboardData.PatientFullName</h2>
+                    
+                    @if (isDashboardLoading)
+                    {
+                        <div class="alert alert-info py-2 px-3 mb-3 small d-flex align-items-center gap-2">
+                            <span class="spinner-border spinner-border-sm" role="status"></span>
+                            <span>Updating dashboard data...</span>
                         </div>
-                        <p class="big-number">@dashboardData.ComplianceOverview.OverallCompliancePercentage%</p>
-                        <p>Overall Compliance (@selectedWindowDays Days)</p>
-                    </div>
+                    }
 
-                    <div class="dashboard-card alerts-card">
-                        <h3>Missed Dose Alerts (@dashboardData.MissedDoseAlerts.Count)</h3>
-                        @if (dashboardData.MissedDoseAlerts.Count > 0)
-                        {
-                            <ul>
-                                @foreach (var alert in dashboardData.MissedDoseAlerts)
-                                {
-                                    <li>@alert.MedicationName at @alert.ScheduledTime.ToString("t")</li>
-                                }
-                            </ul>
-                        }
-                        else
-                        {
-                            <p>No missed doses recently.</p>
-                        }
-                    </div>
+                    <div class="dashboard-grid">
+                        <!-- Card 1: Consistency Overview -->
+                        <div class="dashboard-card">
+                            <div class="d-flex justify-content-between align-items-center mb-3">
+                                <h3 class="mb-0">Consistency Overview</h3>
+                                <select class="form-select form-select-sm w-auto" @bind="SelectedWindowDays">
+                                    <option value="7">7 Days</option>
+                                    <option value="14">14 Days</option>
+                                    <option value="30">30 Days</option>
+                                </select>
+                            </div>
+                            <p class="big-number">@dashboardData.ComplianceOverview.OverallCompliancePercentage%</p>
+                            <p class="text-muted small">Efficiency is calculated based on total scheduled doses up to the present day.</p>
+                            <div class="mt-3 p-3 bg-light rounded border border-light-subtle">
+                                <div class="d-flex justify-content-between text-dark mb-2">
+                                    <span class="small font-semibold">Total Scheduled (Till Present Day):</span>
+                                    <span class="small fw-bold">@dashboardData.ComplianceOverview.TotalScheduledTillPresent</span>
+                                </div>
+                                <div class="d-flex justify-content-between text-dark">
+                                    <span class="small font-semibold">Total Scheduled (Next @dashboardData.ComplianceOverview.Days Days):</span>
+                                    <span class="small fw-bold">@dashboardData.ComplianceOverview.TotalScheduledNextDays</span>
+                                </div>
+                            </div>
+                        </div>
 
-                    <div class="dashboard-card">
-                        <h3>Upcoming Doses</h3>
-                        @if (dashboardData.UpcomingDoses.Count > 0)
-                        {
-                            <ul>
-                                @foreach (var dose in dashboardData.UpcomingDoses)
-                                {
-                                    <li>@dose.MedicationName at @dose.ScheduledTime.ToString("t")</li>
-                                }
-                            </ul>
-                        }
-                        else
-                        {
-                            <p>No upcoming doses today.</p>
-                        }
-                    </div>
+                        <!-- Card 2: Medicines & Consistency -->
+                        <div class="dashboard-card scrollable-card">
+                            <h3 class="mb-3">Medicines & Consistency</h3>
+                            @if (dashboardData.ComplianceOverview.MedicationRows.Count > 0)
+                            {
+                                <ul class="list-group list-group-flush">
+                                    @foreach (var row in dashboardData.ComplianceOverview.MedicationRows)
+                                    {
+                                        var total = row.TakenDoses + row.MissedDoses;
+                                        <li class="list-group-item d-flex justify-content-between align-items-center px-0 py-3 border-bottom-light">
+                                            <div>
+                                                <h6 class="mb-1 fw-bold text-dark">@row.DrugName</h6>
+                                                <small class="text-muted">Taken: @row.TakenDoses / Scheduled: @total</small>
+                                            </div>
+                                            <span class="badge @(row.CompliancePercentage >= 80 ? "bg-success" : row.CompliancePercentage >= 50 ? "bg-warning text-dark" : "bg-danger")">
+                                                @row.CompliancePercentage%
+                                            </span>
+                                        </li>
+                                    }
+                                </ul>
+                            }
+                            else
+                            {
+                                <p class="text-muted">No medications recorded for this period.</p>
+                            }
+                        </div>
 
-                    <div class="dashboard-card">
-                        <h3>Upcoming Consultations</h3>
-                        @if (dashboardData.UpcomingAppointments.Count > 0)
-                        {
-                            <ul>
-                                @foreach (var appt in dashboardData.UpcomingAppointments)
-                                {
-                                    <li class="mb-3 list-unstyled">
-                                        <div class="border rounded p-3 bg-white shadow-sm">
-                                            <div class="d-flex justify-content-between align-items-start mb-2">
-                                                <div>
-                                                    <h6 class="mb-0 fw-bold text-primary">Dr. @appt.DoctorFullName</h6>
-                                                    <small class="text-muted">@appt.AppointmentType</small>
+                        <!-- Card 3: Missed and Skipped Doses -->
+                        <div class="dashboard-card scrollable-card">
+                            <h3 class="mb-3">Missed and Skipped Doses (@dashboardData.MissedDoseAlerts.Count)</h3>
+                            @if (dashboardData.MissedDoseAlerts.Count > 0)
+                            {
+                                <ul class="list-group list-group-flush">
+                                    @foreach (var alert in dashboardData.MissedDoseAlerts)
+                                    {
+                                        <li class="list-group-item d-flex justify-content-between align-items-center px-0 py-3 border-bottom-light">
+                                            <div>
+                                                <h6 class="mb-1 fw-bold text-dark">@alert.MedicationName</h6>
+                                                <small class="text-muted">on @alert.ScheduledDate.ToString("MM/dd") at @FormatTimeOnly(alert.ScheduledTime)</small>
+                                            </div>
+                                            <span class="badge @(alert.Status.Equals("Skipped", StringComparison.OrdinalIgnoreCase) ? "bg-warning text-dark" : "bg-danger")">
+                                                @alert.Status.ToUpper()
+                                            </span>
+                                        </li>
+                                    }
+                                </ul>
+                            }
+                            else
+                            {
+                                <p class="text-muted">No missed or skipped doses recently.</p>
+                            }
+                        </div>
+
+                        <!-- Card: Unmarked / Pending Doses -->
+                        <div class="dashboard-card scrollable-card">
+                            <h3 class="mb-3">Unmarked / Pending Doses (@dashboardData.ComplianceOverview.UnmarkedDoses.Count)</h3>
+                            @if (dashboardData.ComplianceOverview.UnmarkedDoses.Count > 0)
+                            {
+                                <ul class="list-group list-group-flush">
+                                    @foreach (var ud in dashboardData.ComplianceOverview.UnmarkedDoses)
+                                    {
+                                        <li class="list-group-item d-flex justify-content-between align-items-center px-0 py-3 border-bottom-light">
+                                            <div>
+                                                <h6 class="mb-1 fw-bold text-dark">@ud.MedicationName</h6>
+                                                <small class="text-muted">on @ud.ScheduledDate.ToString("MM/dd") at @ud.ScheduledTime.ToString("h:mm tt")</small>
+                                            </div>
+                                            <span class="badge bg-secondary-subtle text-secondary border border-secondary border-opacity-25 rounded-pill px-2.5 py-1">UNMARKED</span>
+                                        </li>
+                                    }
+                                </ul>
+                            }
+                            else
+                            {
+                                <p class="text-muted">No unmarked doses recently.</p>
+                            }
+                        </div>
+
+                        <!-- Card 4: Today's Scheduled Doses -->
+                        <div class="dashboard-card scrollable-card">
+                            <h3 class="mb-3">Today's Scheduled Doses</h3>
+                            @if (dashboardData.TodayScheduledDoses.Count > 0)
+                            {
+                                <ul class="list-group list-group-flush">
+                                    @foreach (var dose in dashboardData.TodayScheduledDoses)
+                                    {
+                                        <li class="list-group-item px-0 py-3 border-bottom-light d-flex justify-content-between align-items-center">
+                                            <div>
+                                                <h6 class="mb-1 fw-bold text-dark">@dose.MedicationName</h6>
+                                                <small class="text-muted">on @dose.ScheduledDate.ToString("MM/dd") at @FormatTimeOnly(dose.ScheduledTime)</small>
+                                            </div>
+                                            <span class="badge bg-primary bg-opacity-10 text-primary border border-primary-subtle rounded-pill">
+                                                @dose.DosageStrength
+                                            </span>
+                                        </li>
+                                    }
+                                </ul>
+                            }
+                            else
+                            {
+                                <p class="text-muted">No scheduled doses today.</p>
+                            }
+                        </div>
+
+                        <!-- Card 5: Upcoming Consultations -->
+                        <div class="dashboard-card scrollable-card">
+                            <h3 class="mb-3">Upcoming Consultations</h3>
+                            @if (dashboardData.UpcomingAppointments.Count > 0)
+                            {
+                                <ul class="list-group list-group-flush">
+                                    @foreach (var appt in dashboardData.UpcomingAppointments)
+                                    {
+                                        <li class="list-group-item px-0 py-3 border-bottom-light list-unstyled">
+                                            <div class="border rounded p-3 bg-white shadow-sm">
+                                                <div class="d-flex justify-content-between align-items-start mb-2">
+                                                    <div>
+                                                        <h6 class="mb-0 fw-bold text-primary">Dr. @appt.DoctorFullName</h6>
+                                                        <small class="text-muted">@appt.AppointmentType</small>
+                                                    </div>
+                                                    <span class="badge @(appt.Status.Equals("Scheduled", StringComparison.OrdinalIgnoreCase) ? "bg-success" : "bg-secondary")">@appt.Status</span>
                                                 </div>
-                                                <span class="badge @(appt.Status == "Scheduled" ? "bg-success" : "bg-secondary")">@appt.Status</span>
+                                                <div class="d-flex align-items-center text-muted small mb-2">
+                                                    <i class="bi bi-calendar-event me-2"></i>
+                                                    @appt.ScheduledDateTime.ToString("MMM dd, yyyy h:mm tt")
+                                                </div>
+                                                @if (!string.IsNullOrEmpty(appt.ZoomMeetingUrl))
+                                                {
+                                                    <a class="btn btn-sm btn-outline-primary w-100" href="/consultations/@appt.AppointmentId/video">
+                                                        <i class="bi bi-camera-video me-1"></i> Join Meeting
+                                                    </a>
+                                                }
                                             </div>
-                                            <div class="d-flex align-items-center text-muted small">
-                                                <i class="bi bi-calendar-event me-2"></i>
-                                                @appt.ScheduledDateTime.ToLocalTime().ToString("MMM dd, yyyy h:mm tt")
-                                            </div>
-                                            @if (!string.IsNullOrEmpty(appt.ZoomMeetingUrl))
-                                            {
-                                                <a class="btn btn-sm btn-outline-primary w-100 mt-1" href="@appt.ZoomMeetingUrl" target="_blank">
-                                                    <i class="bi bi-box-arrow-up-right me-1"></i> Join Meeting
-                                                </a>
-                                            }
-                                        </div>
-                                    </li>
-                                }
-                            </ul>
+                                        </li>
+                                    }
+                                </ul>
+                            }
+                            else
+                            {
+                                <p class="text-muted">No upcoming consultations scheduled.</p>
+                            }
+                        </div>
+                    </div>
+
+                    <div class="mt-4 dashboard-actions">
+                        <button class="btn btn-primary" @onclick="RefreshDashboard" disabled="@isDashboardLoading">
+                            <span class="bi bi-arrow-clockwise mr-2"></span> Refresh Data
+                        </button>
+                        <button class="btn btn-outline-secondary ms-2" @onclick="DownloadPdfAsync" disabled="@isDownloadingPdf">
+                            <i class="bi bi-file-earmark-pdf me-2"></i> @(isDownloadingPdf ? "Downloading..." : "Download PDF Report")
+                        </button>
+                        @if (!SelectedPatientIdParam.HasValue)
+                        {
+                            <button class="btn btn-secondary ms-2" @onclick="CloseDashboard">Go Back</button>
                         }
                         else
                         {
-                            <p>No upcoming consultations scheduled.</p>
+                            <a class="btn btn-secondary ms-2" href="/caregiver/dashboard">Go Back</a>
                         }
                     </div>
                 </div>
-
-                <div class="mt-4 dashboard-actions">
-                    <button class="btn btn-primary" @onclick="RefreshDashboard">
-                        <span class="bi bi-arrow-clockwise mr-2"></span> Refresh Data
-                    </button>
-                    <button class="btn btn-outline-secondary ms-2" @onclick="DownloadPdfAsync" disabled="@isDownloadingPdf">
-                        <i class="bi bi-file-earmark-pdf me-2"></i> @(isDownloadingPdf ? "Downloading..." : "Download PDF Report")
-                    </button>
-                    @if (!SelectedPatientIdParam.HasValue)
-                    {
-                        <button class="btn btn-secondary ms-2" @onclick="CloseDashboard">Go Back</button>
-                    }
-                    else
-                    {
-                        <a class="btn btn-secondary ms-2" href="/caregiver/dashboard">Go Back</a>
-                    }
-                </div>
-            </div>
+            }
         }
         }
     </div>
@@ -220,6 +321,7 @@
     private CaregiverMonitoringDashboardResponse? dashboardData;
     private Guid? selectedPatientId;
     private int selectedWindowDays = 30;
+    private bool isDashboardLoading = false;
     
     private int SelectedWindowDays
     {
@@ -387,9 +489,10 @@
     private async Task ViewPatientDashboard(Guid patientId)
     {
         selectedPatientId = patientId;
-        dashboardData = null;
+        isDashboardLoading = true;
         statusMessage = null;
         hasError = false;
+        await InvokeAsync(StateHasChanged);
 
         try
         {
@@ -408,6 +511,16 @@
         {
             ShowError(ex.Message);
         }
+        finally
+        {
+            isDashboardLoading = false;
+            await InvokeAsync(StateHasChanged);
+        }
+    }
+
+    private string FormatTimeOnly(TimeOnly time)
+    {
+        return DateTime.Today.Add(time.ToTimeSpan()).ToString("hh:mm tt");
     }
     
     private async Task RefreshDashboard()
@@ -429,11 +542,7 @@
         try
         {
             using var http = CreateHttpClient();
-            // Default to current month/year for the caregiver download
-            var month = DateTime.Now.Month;
-            var year = DateTime.Now.Year;
-
-            var response = await http.GetAsync($"api/v1/Reports/monthly/pdf?month={month}&year={year}&patientId={selectedPatientId.Value}");
+            var response = await http.GetAsync($"api/v1/Reports/custom/pdf?windowDays={selectedWindowDays}&patientId={selectedPatientId.Value}");
 
             if (!response.IsSuccessStatusCode)
             {
@@ -444,7 +553,7 @@
 
             var bytes = await response.Content.ReadAsByteArrayAsync();
             var base64 = Convert.ToBase64String(bytes);
-            var filename = $"ComplianceReport_{year}_{month:D2}.pdf";
+            var filename = $"ComplianceReport_{selectedWindowDays}Days_{DateTime.Now:yyyyMMdd}.pdf";
 
             await JS.InvokeVoidAsync("downloadFileFromBase64", base64, filename, "application/pdf");
             statusMessage = $"{filename} downloaded successfully.";

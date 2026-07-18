@@ -129,6 +129,15 @@ public class DoctorsController : ControllerBase
         return ToActionResult(result);
     }
 
+    [HttpDelete("consultations/{consultationId}")]
+    [Authorize(Roles = UserRoles.Doctor)]
+    public async Task<IActionResult> CancelConsultation(Guid consultationId, CancellationToken cancellationToken)
+    {
+        var doctorId = GetUserId();
+        var result = await _doctorService.CancelConsultationByDoctorAsync(consultationId, doctorId, cancellationToken);
+        return ToActionResult(result);
+    }
+
     [HttpGet("{doctorId}/availability")]
     [Authorize(Roles = UserRoles.Patient)]
     public async Task<IActionResult> GetDoctorAvailabilities(Guid doctorId, CancellationToken cancellationToken)

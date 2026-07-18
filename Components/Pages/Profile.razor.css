@@ -113,3 +113,33 @@ label {
     color: #ef4444;
     font-size: 0.875rem;
 }
+
+/* ── Mobile ── */
+@media (max-width: 768px) {
+    .profile-page {
+        padding: 0.75rem 0.5rem;
+        align-items: flex-start;
+    }
+
+    .profile-panel {
+        padding: 1.25rem 1rem;
+        border-radius: 8px;
+    }
+
+    .profile-header {
+        margin-bottom: 1.25rem;
+    }
+
+    h1 {
+        font-size: 1.4rem;
+    }
+
+    .field-group {
+        margin-bottom: 1rem;
+    }
+
+    .profile-button {
+        padding: 0.75rem;
+    }
+}
+

@@ -135,13 +135,16 @@ public sealed partial class StripeBillingService
                     .Where(s => s.DoctorId == doctor.DoctorId)
                     .OrderByDescending(s => s.CreatedAt)
                     .FirstOrDefaultAsync(cancellationToken);
-                if (subscription != null && (subscription.Status != SubStatus.Active || subscription.Tier != SubscriptionTiers.Premium))
+                if (subscription != null)
                 {
-                    subscription.Status = SubStatus.Active;
-                    subscription.Tier = SubscriptionTiers.Premium;
-                    subscription.StripeCustomerId = session.CustomerId;
-                    subscription.UpdatedAt = DateTime.UtcNow;
-                    await _db.SaveChangesAsync(cancellationToken);
+                    if (subscription.Status != SubStatus.Active || subscription.Tier != SubscriptionTiers.Premium)
+                    {
+                        subscription.Status = SubStatus.Active;
+                        subscription.Tier = SubscriptionTiers.Premium;
+                        subscription.StripeCustomerId = session.CustomerId;
+                        subscription.UpdatedAt = DateTime.UtcNow;
+                        await _db.SaveChangesAsync(cancellationToken);
+                    }
                     return BillingServiceResult<bool>.Success(true);
                 }
             }

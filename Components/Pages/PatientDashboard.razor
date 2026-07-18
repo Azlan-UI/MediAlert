@@ -1,8 +1,14 @@
 @page "/patient/dashboard"
 @rendermode InteractiveServer
-@using System.Net.Http.Headers
-@using System.Text.Json
-@using MediAlert.DTOs.PatientMedications
+@using System.Security.Claims
+@using System.Threading
+@using MediAlert.Data
+@using MediAlert.Models
+@using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.EntityFrameworkCore
+@implements IDisposable
+@inject ApplicationDbContext DbContext
+@inject AuthenticationStateProvider AuthStateProvider
 @inject NavigationManager Navigation
 @inject IJSRuntime JS
 
@@ -11,7 +17,6 @@
 <div class="container-fluid py-4">
     <div class="row mb-4 align-items-center">
         <div class="col-md-8">
-            <p class="text-primary fw-bold text-uppercase tracking-wider mb-1" style="letter-spacing: 1.5px; font-size: 0.85rem;">Central Hub</p>
             <h1 class="fw-bolder text-dark mb-2">Dashboard</h1>
             <p class="text-muted mb-0">Welcome back! Here's your medication overview.</p>
         </div>
@@ -30,7 +35,7 @@
     }
 
     <div class="row g-4 mb-5">
-        <div class="col-xl-3 col-lg-4 col-sm-6">
+        <div class="col-xl-3 col-lg-4 col-sm-6 col-12">
             <div class="card h-100 border-0 shadow-sm rounded-4 text-center p-3" style="cursor: pointer; transition: transform 0.2s;" @onclick="GoToMedicines" onmouseover="this.style.transform='translateY(-5px)'" onmouseout="this.style.transform='translateY(0)'">
                 <div class="card-body">
                     <div class="display-4 text-primary mb-3">@medicineCount</div>
@@ -40,17 +45,17 @@
             </div>
         </div>
 
-        <div class="col-xl-3 col-lg-4 col-sm-6">
+        <div class="col-xl-3 col-lg-4 col-sm-6 col-12">
             <div class="card h-100 border-0 shadow-sm rounded-4 text-center p-3" style="cursor: pointer; transition: transform 0.2s;" @onclick="GoToCompliance" onmouseover="this.style.transform='translateY(-5px)'" onmouseout="this.style.transform='translateY(0)'">
                 <div class="card-body">
                     <div class="display-4 text-info mb-3"><i class="bi bi-check2-circle"></i></div>
-                    <h5 class="fw-bold">Compliance</h5>
+                    <h5 class="fw-bold">Consistency</h5>
                     <p class="text-muted small mb-0">Log and track intake</p>
                 </div>
             </div>
         </div>
 
-        <div class="col-xl-3 col-lg-4 col-sm-6">
+        <div class="col-xl-3 col-lg-4 col-sm-6 col-12">
             <div class="card h-100 border-0 shadow-sm rounded-4 text-center p-3" style="cursor: pointer; transition: transform 0.2s;" @onclick="GoToCaregivers" onmouseover="this.style.transform='translateY(-5px)'" onmouseout="this.style.transform='translateY(0)'">
                 <div class="card-body">
                     <div class="display-4 text-success mb-3"><i class="bi bi-people-fill"></i></div>
@@ -60,7 +65,7 @@
             </div>
         </div>
 
-        <div class="col-xl-3 col-lg-4 col-sm-6">
+        <div class="col-xl-3 col-lg-4 col-sm-6 col-12">
             <div class="card h-100 border-0 shadow-sm rounded-4 text-center p-3" style="cursor: pointer; transition: transform 0.2s;" @onclick="GoToInteractionChecker" onmouseover="this.style.transform='translateY(-5px)'" onmouseout="this.style.transform='translateY(0)'">
                 <div class="card-body">
                     <div class="display-4 text-danger mb-3"><i class="bi bi-shield-check"></i></div>
@@ -72,7 +77,7 @@
 
         <AuthorizeView Roles="Patient">
             <Authorized Context="premiumCards">
-                <div class="col-xl-3 col-lg-4 col-sm-6">
+                <div class="col-xl-3 col-lg-4 col-sm-6 col-12">
                     <div class="card h-100 border-0 shadow-sm rounded-4 text-center p-3" style="cursor: pointer; transition: transform 0.2s; background: linear-gradient(135deg, #f0fdf4 0%, #dcfce7 100%);" @onclick="GoToDoctors" onmouseover="this.style.transform='translateY(-5px)'" onmouseout="this.style.transform='translateY(0)'">
                         <div class="card-body">
                             <div class="display-4 text-success mb-3"><i class="bi bi-heart-pulse-fill"></i></div>
@@ -81,7 +86,7 @@
                         </div>
                     </div>
                 </div>
-                <div class="col-xl-3 col-lg-4 col-sm-6">
+                <div class="col-xl-3 col-lg-4 col-sm-6 col-12">
                     <div class="card h-100 border-0 shadow-sm rounded-4 text-center p-3" style="cursor: pointer; transition: transform 0.2s; background: linear-gradient(135deg, #f0fdf4 0%, #dcfce7 100%);" @onclick="GoToConsultations" onmouseover="this.style.transform='translateY(-5px)'" onmouseout="this.style.transform='translateY(0)'">
                         <div class="card-body">
                             <div class="display-4 text-success mb-3"><i class="bi bi-camera-video-fill"></i></div>
@@ -92,7 +97,7 @@
                 </div>
             </Authorized>
             <NotAuthorized Context="freeCards">
-                <div class="col-xl-3 col-lg-4 col-sm-6">
+                <div class="col-xl-3 col-lg-4 col-sm-6 col-12">
                     <div class="card h-100 border-0 shadow-sm rounded-4 text-center p-3" style="cursor: pointer; transition: transform 0.2s; background-color: #fffbeb;" @onclick="GoToBilling" onmouseover="this.style.transform='translateY(-5px)'" onmouseout="this.style.transform='translateY(0)'">
                         <div class="card-body">
                             <div class="display-4 text-warning mb-3"><i class="bi bi-lock-fill"></i></div>
@@ -133,49 +138,85 @@
 </div>
 
 @code {
-    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
-
-    private string? token;
+    private readonly SemaphoreSlim _semaphore = new SemaphoreSlim(1, 1);
     private string? statusMessage;
     private bool hasError;
     private int medicineCount;
+
+    protected override async Task OnInitializedAsync()
+    {
+        AuthStateProvider.AuthenticationStateChanged += OnAuthStateChanged;
+        await LoadDashboardDataAsync();
+    }
+
+    private void OnAuthStateChanged(Task<AuthenticationState> task)
+    {
+        InvokeAsync(async delegate
+        {
+            await LoadDashboardDataAsync();
+            StateHasChanged();
+        });
+    }
+
+    public void Dispose()
+    {
+        AuthStateProvider.AuthenticationStateChanged -= OnAuthStateChanged;
+    }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         if (firstRender)
         {
-            token = await JS.InvokeAsync<string?>("localStorage.getItem", "medialert_token");
+            var token = await JS.InvokeAsync<string?>("localStorage.getItem", "medialert_token");
             if (string.IsNullOrWhiteSpace(token))
             {
                 Navigation.NavigateTo("/login");
-                return;
             }
-
-            // Request browser notification permission (FR09)
-            await JS.InvokeVoidAsync("mediAlertNotifications.requestPermission");
-
-            await LoadDashboardDataAsync();
-            StateHasChanged();
+            else
+            {
+                await JS.InvokeVoidAsync("mediAlertNotifications.requestPermission");
+            }
         }
     }
 
     private async Task LoadDashboardDataAsync()
     {
+        await _semaphore.WaitAsync();
         try
         {
-            using var http = CreateHttpClient();
-
-            var medResponse = await http.GetAsync("api/patient/medicines");
-            if (medResponse.IsSuccessStatusCode)
+            statusMessage = null;
+            hasError = false;
+            var authState = await AuthStateProvider.GetAuthenticationStateAsync();
+            var user = authState.User;
+            if (!(user.Identity?.IsAuthenticated ?? false))
             {
-                var meds = await medResponse.Content.ReadFromJsonAsync<PatientMedicationListResponse>(JsonOptions);
-                medicineCount = meds?.Medicines.Count ?? 0;
+                return;
+            }
+            string userId = user.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+            if (string.IsNullOrEmpty(userId))
+            {
+                return;
+            }
+            Patient patient = await DbContext.Patients.FirstOrDefaultAsync(p => p.UserId == userId);
+            if (patient != null)
+            {
+                medicineCount = await DbContext.Medications.CountAsync(m => m.PatientId == patient.PatientId && m.IsActive);
             }
         }
         catch
         {
             statusMessage = "Could not load all dashboard data.";
             hasError = true;
+        }
+        finally
+        {
+            try
+            {
+                _semaphore.Release();
+            }
+            catch (ObjectDisposedException)
+            {
+            }
         }
     }
 
@@ -188,15 +229,4 @@
     private void GoToDoctors() => Navigation.NavigateTo("/doctors");
     private void GoToConsultations() => Navigation.NavigateTo("/consultations");
     private void GoToBilling() => Navigation.NavigateTo("/billing/upgrade");
-
-
-    private HttpClient CreateHttpClient()
-    {
-        var http = new HttpClient { BaseAddress = new Uri(Navigation.BaseUri) };
-        if (!string.IsNullOrWhiteSpace(token))
-        {
-            http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
-        }
-        return http;
-    }
 }

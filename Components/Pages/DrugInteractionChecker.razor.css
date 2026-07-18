@@ -1,0 +1,29 @@
+/* ── Mobile: Drug Interaction Checker ── */
+@media (max-width: 768px) {
+    /* Detail card: prevent mid-word breaks on drug names */
+    .card-body p,
+    .card-body td,
+    .card-body th,
+    .card-body div {
+        word-break: break-word;
+        overflow-wrap: anywhere;
+    }
+
+    /* Section headings: reduce top margin to cut scroll distance */
+    .card-body h5,
+    .card-body h6 {
+        margin-top: 0.5rem;
+        margin-bottom: 0.5rem;
+    }
+
+    /* Interaction table: horizontal scroll */
+    .table-responsive {
+        overflow-x: auto;
+        -webkit-overflow-scrolling: touch;
+    }
+
+    /* Drug info section headings spacing */
+    .mt-4 {
+        margin-top: 0.75rem !important;
+    }
+}

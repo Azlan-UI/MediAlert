@@ -12,7 +12,6 @@
 <section class="caregiver-page">
     <div class="caregiver-panel">
         <div class="caregiver-header">
-            <p class="eyebrow">Patient Settings</p>
             <h1>Manage Caregivers</h1>
         </div>
 
@@ -61,31 +60,43 @@
             }
             else if (links.Count > 0)
             {
-                <table class="table">
-                    <thead>
-                        <tr>
-                            <th>Caregiver Name</th>
-                            <th>Status</th>
-                            <th>Permission</th>
-                            <th>Requested At</th>
-                            <th>Action</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        @foreach (var link in links)
-                        {
+                <div class="table-responsive">
+                    <table class="table">
+                        <thead>
                             <tr>
-                                <td>@link.CaregiverFullName</td>
-                                <td><span class="badge @GetStatusClass(link.Status)">@link.Status</span></td>
-                                <td>@link.PermissionLevel</td>
-                                <td>@link.RequestedAt.ToString("g")</td>
-                                <td>
-                                    <button class="btn btn-sm btn-danger" @onclick="() => RevokeLinkAsync(link.LinkId)">Revoke</button>
-                                </td>
+                                <th>Caregiver Name</th>
+                                <th>Status</th>
+                                <th>Permission</th>
+                                <th>Requested At</th>
+                                <th>Action</th>
                             </tr>
-                        }
-                    </tbody>
-                </table>
+                        </thead>
+                        <tbody>
+                            @foreach (var link in links)
+                            {
+                                <tr>
+                                    <td>@link.CaregiverFullName</td>
+                                    <td><span class="badge @GetStatusClass(link.Status)">@link.Status</span></td>
+                                    <td>@link.PermissionLevel</td>
+                                    <td>@link.RequestedAt.ToString("g")</td>
+                                    <td>
+                                        @if (link.Status == LinkStatuses.Approved || link.Status == LinkStatuses.Pending)
+                                        {
+                                            <button class="btn btn-sm btn-danger" @onclick="() => RevokeLinkAsync(link.LinkId)">Revoke</button>
+                                        }
+                                        else if (link.Status == LinkStatuses.Revoked || link.Status == LinkStatuses.Rejected)
+                                        {
+                                            <div class="d-flex flex-row gap-2">
+                                                <button class="btn btn-sm btn-success text-nowrap" @onclick='() => SendRequestToCaregiverAsync(link.CaregiverEmail, link.RelationshipToPatient ?? "")' disabled="@isSaving">Send Request Again</button>
+                                                <button class="btn btn-sm btn-secondary text-nowrap" disabled>@link.Status</button>
+                                            </div>
+                                        }
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
             }
             else
             {
@@ -167,6 +178,42 @@
         catch (Exception ex)
         {
             ShowError(ex.Message);
+        }
+    }
+
+    private async Task SendRequestToCaregiverAsync(string email, string relationship)
+    {
+        isSaving = true;
+        statusMessage = null;
+        hasError = false;
+
+        try
+        {
+            var req = new CreateCaregiverPatientLinkRequest 
+            { 
+                CaregiverEmail = email,
+                PermissionLevel = "ReadOnly",
+                RelationshipToPatient = relationship
+            };
+            using var http = CreateHttpClient();
+            var response = await http.PostAsJsonAsync("api/v1/Caregiver/links/request", req);
+
+            if (!response.IsSuccessStatusCode)
+            {
+                await ShowErrorAsync(response);
+                return;
+            }
+
+            statusMessage = $"Caregiver request sent successfully to {email}.";
+            await LoadLinksAsync(false);
+        }
+        catch (Exception ex)
+        {
+            ShowError(ex.Message);
+        }
+        finally
+        {
+            isSaving = false;
         }
     }
 

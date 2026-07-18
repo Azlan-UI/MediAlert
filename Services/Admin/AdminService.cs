@@ -63,13 +63,118 @@ public class AdminService : IAdminService
         if (user == null) return "User not found.";
         if (user.Role == "Admin") return "Cannot delete admin accounts.";
 
-        // Check active subscriptions
+        // Check active subscriptions for Doctor or Patient
         var hasActiveSub = await _db.Subscriptions
-            .Include(s => s.Patient)
-            .AnyAsync(s => s.Patient.UserId == userId && (s.Status == "active" || s.Status == "trialing"), cancellationToken);
+            .AnyAsync(s => 
+                ((s.Patient != null && s.Patient.UserId == userId) || (s.Doctor != null && s.Doctor.UserId == userId)) && 
+                (s.Status == "active" || s.Status == "Active" || s.Status == "trialing" || s.Status == "Trialing"), cancellationToken);
 
         if (hasActiveSub)
-            return "Cannot delete user with an active subscription.";
+            return "Unable to delete because user have active subscription";
+
+        // Clean up Notifications
+        var notifications = await _db.Notifications.Where(n => n.UserId == userId).ToListAsync(cancellationToken);
+        _db.Notifications.RemoveRange(notifications);
+
+        // 1. Clean up Doctor references
+        var doctor = await _db.Doctors
+            .Include(d => d.Availabilities)
+            .Include(d => d.LinkedPatients)
+            .Include(d => d.Consultations)
+            .Include(d => d.Subscriptions)
+            .FirstOrDefaultAsync(d => d.UserId == userId, cancellationToken);
+
+        if (doctor != null)
+        {
+            var billingAuditLogs = await _db.BillingAuditLogs.Where(bal => bal.DoctorId == doctor.DoctorId).ToListAsync(cancellationToken);
+            _db.BillingAuditLogs.RemoveRange(billingAuditLogs);
+
+            foreach (var cons in doctor.Consultations)
+            {
+                var notes = await _db.ConsultationNotes.Where(cn => cn.ConsultationId == cons.ConsultationId).ToListAsync(cancellationToken);
+                _db.ConsultationNotes.RemoveRange(notes);
+            }
+            _db.Consultations.RemoveRange(doctor.Consultations);
+
+            foreach (var sub in doctor.Subscriptions)
+            {
+                var invoices = await _db.Invoices.Where(i => i.SubscriptionId == sub.SubscriptionId).ToListAsync(cancellationToken);
+                _db.Invoices.RemoveRange(invoices);
+            }
+            _db.Subscriptions.RemoveRange(doctor.Subscriptions);
+
+            _db.DoctorAvailabilities.RemoveRange(doctor.Availabilities);
+            _db.PatientDoctorLinks.RemoveRange(doctor.LinkedPatients);
+            _db.Doctors.Remove(doctor);
+        }
+
+        // 2. Clean up Patient references
+        var patient = await _db.Patients
+            .Include(p => p.Medications)
+            .Include(p => p.IntakeLogs)
+            .Include(p => p.ComplianceReports)
+            .Include(p => p.Caregivers)
+            .Include(p => p.Doctors)
+            .Include(p => p.Consultations)
+            .Include(p => p.Subscriptions)
+            .Include(p => p.HealthConditions)
+            .FirstOrDefaultAsync(p => p.UserId == userId, cancellationToken);
+
+        if (patient != null)
+        {
+            _db.IntakeLogs.RemoveRange(patient.IntakeLogs);
+
+            foreach (var med in patient.Medications)
+            {
+                var doseSchedules = await _db.DoseSchedules.Where(ds => ds.MedicationId == med.MedicationId).ToListAsync(cancellationToken);
+                _db.DoseSchedules.RemoveRange(doseSchedules);
+            }
+            _db.Medications.RemoveRange(patient.Medications);
+
+            var refillReminders = await _db.RefillReminders.Where(rr => rr.PatientId == patient.PatientId).ToListAsync(cancellationToken);
+            _db.RefillReminders.RemoveRange(refillReminders);
+
+            var billingAuditLogs = await _db.BillingAuditLogs.Where(bal => bal.PatientId == patient.PatientId).ToListAsync(cancellationToken);
+            _db.BillingAuditLogs.RemoveRange(billingAuditLogs);
+
+            _db.ComplianceReports.RemoveRange(patient.ComplianceReports);
+            _db.CaregiverPatientLinks.RemoveRange(patient.Caregivers);
+            _db.PatientDoctorLinks.RemoveRange(patient.Doctors);
+
+            foreach (var cons in patient.Consultations)
+            {
+                var notes = await _db.ConsultationNotes.Where(cn => cn.ConsultationId == cons.ConsultationId).ToListAsync(cancellationToken);
+                _db.ConsultationNotes.RemoveRange(notes);
+            }
+            _db.Consultations.RemoveRange(patient.Consultations);
+
+            foreach (var sub in patient.Subscriptions)
+            {
+                var invoices = await _db.Invoices.Where(i => i.SubscriptionId == sub.SubscriptionId).ToListAsync(cancellationToken);
+                _db.Invoices.RemoveRange(invoices);
+            }
+            _db.Subscriptions.RemoveRange(patient.Subscriptions);
+
+            _db.HealthConditions.RemoveRange(patient.HealthConditions);
+            
+            var interactionReports = await _db.InteractionReports
+                .Where(ir => ir.PatientId == patient.PatientId)
+                .ToListAsync(cancellationToken);
+            _db.InteractionReports.RemoveRange(interactionReports);
+
+            _db.Patients.Remove(patient);
+        }
+
+        // 3. Clean up Caregiver references
+        var caregiver = await _db.Caregivers
+            .Include(c => c.LinkedPatients)
+            .FirstOrDefaultAsync(c => c.UserId == userId, cancellationToken);
+
+        if (caregiver != null)
+        {
+            _db.CaregiverPatientLinks.RemoveRange(caregiver.LinkedPatients);
+            _db.Caregivers.Remove(caregiver);
+        }
 
         _db.Users.Remove(user);
         await _db.SaveChangesAsync(cancellationToken);
@@ -199,7 +304,7 @@ public class AdminService : IAdminService
             .Select(s => new AdminSubscriptionOverviewDto
             {
                 SubscriptionId = s.SubscriptionId,
-                PatientName = s.Patient.User.FullName,
+                PatientName = s.Patient != null && s.Patient.User != null ? s.Patient.User.FullName : "Unknown",
                 Tier = s.Tier,
                 Status = s.Status,
                 CancelAtPeriodEnd = s.CancelAtPeriodEnd,

@@ -107,7 +107,7 @@ public sealed partial class StripeBillingService : IStripeBillingService
         try
         {
             var session = await new SessionService().CreateAsync(options, cancellationToken: cancellationToken);
-            LogAudit(user.PrimaryId, null, "SubscriptionCreated", $"Stripe Checkout session {session.Id} completed successfully.");
+            LogAudit(user.PatientId, user.DoctorId, "SubscriptionCreated", $"Stripe Checkout session {session.Id} completed successfully.");
             await _db.SaveChangesAsync(cancellationToken);
 
             return BillingServiceResult<CheckoutSessionResponse>.Success(new CheckoutSessionResponse
@@ -246,7 +246,7 @@ public sealed partial class StripeBillingService : IStripeBillingService
             ApplySubscriptionState(subscription, request.NewTier, MapStripeSubscriptionStatus(updated.Status), priceId, null);
             subscription.CancelAtPeriodEnd = false;
             subscription.CancelledAt = null;
-            LogAudit(user.PrimaryId, null, "SubscriptionUpgraded", $"Subscription upgraded to {request.NewTier}.");
+            LogAudit(user.PatientId, user.DoctorId, "SubscriptionUpgraded", $"Subscription upgraded to {request.NewTier}.");
             await _db.SaveChangesAsync(cancellationToken);
 
             return BillingServiceResult<SubscriptionResponse>.Success(MapSubscription(subscription));
@@ -296,7 +296,7 @@ public sealed partial class StripeBillingService : IStripeBillingService
             }
 
             MarkFree(subscription, SubStatus.Free);
-            LogAudit(user.PrimaryId, null, "SubscriptionDowngraded", "Subscription downgraded to Free tier.");
+            LogAudit(user.PatientId, user.DoctorId, "SubscriptionDowngraded", "Subscription downgraded to Free tier.");
             await _db.SaveChangesAsync(cancellationToken);
 
             return BillingServiceResult<SubscriptionResponse>.Success(MapSubscription(subscription));
@@ -338,7 +338,7 @@ public sealed partial class StripeBillingService : IStripeBillingService
             ApplySubscriptionState(subscription, SubscriptionTiers.Premium, MapStripeSubscriptionStatus(updated.Status), subscription.StripePriceId, subscription.CurrentPeriodEnd);
             subscription.CancelAtPeriodEnd = false;
             subscription.CancelledAt = null;
-            LogAudit(user.PrimaryId, null, "SubscriptionReactivated", $"Reactivated Stripe subscription {subscription.StripeSubscriptionId}.");
+            LogAudit(user.PatientId, user.DoctorId, "SubscriptionReactivated", $"Reactivated Stripe subscription {subscription.StripeSubscriptionId}.");
             await _db.SaveChangesAsync(cancellationToken);
 
             return BillingServiceResult<SubscriptionResponse>.Success(MapSubscription(subscription));
@@ -401,7 +401,7 @@ public sealed partial class StripeBillingService : IStripeBillingService
                 MarkFree(subscription, SubStatus.Cancelled);
             }
 
-            LogAudit(user.PrimaryId, null, request.CancelAtPeriodEnd ? "SubscriptionCancelScheduled" : "SubscriptionCancelled", request.Reason ?? "Cancellation requested.");
+            LogAudit(user.PatientId, user.DoctorId, request.CancelAtPeriodEnd ? "SubscriptionCancelScheduled" : "SubscriptionCancelled", request.Reason ?? "Cancellation requested.");
             await _db.SaveChangesAsync(cancellationToken);
             return BillingServiceResult<bool>.Success(true);
         }
@@ -776,7 +776,7 @@ public sealed partial class StripeBillingService : IStripeBillingService
 
         subscription.StripeCustomerId = customer.Id;
         subscription.UpdatedAt = DateTime.UtcNow;
-        LogAudit(user.PrimaryId, null, "StripeCustomerCreated", $"Created Stripe customer {customer.Id}.");
+        LogAudit(user.PatientId, user.DoctorId, "StripeCustomerCreated", $"Created Stripe customer {customer.Id}.");
         return customer.Id;
     }
 
@@ -1145,6 +1145,44 @@ public sealed partial class StripeBillingService : IStripeBillingService
             Action = action,
             Details = details
         });
+    }
+
+    public async Task<BillingServiceResult<bool>> VerifyPatientCheckoutSessionAsync(
+        Guid patientId,
+        string sessionId,
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            StripeConfiguration.ApiKey = _settings.SecretKey;
+            var sessionService = new SessionService();
+            var session = await sessionService.GetAsync(sessionId, cancellationToken: cancellationToken);
+
+            if (session.PaymentStatus == "paid" || session.Status == "complete")
+            {
+                var user = await GetBillingUserAsync(patientId, cancellationToken);
+                if (user == null) return BillingServiceResult<bool>.Success(false);
+
+                var subscription = await EnsureLocalSubscriptionAsync(user, cancellationToken);
+                if (subscription != null)
+                {
+                    if (subscription.Status != SubStatus.Active || subscription.Tier != SubscriptionTiers.Premium)
+                    {
+                        subscription.Status = SubStatus.Active;
+                        subscription.Tier = SubscriptionTiers.Premium;
+                        subscription.StripeCustomerId = session.CustomerId;
+                        subscription.UpdatedAt = DateTime.UtcNow;
+                        await _db.SaveChangesAsync(cancellationToken);
+                    }
+                    return BillingServiceResult<bool>.Success(true);
+                }
+            }
+            return BillingServiceResult<bool>.Success(false);
+        }
+        catch (StripeException e)
+        {
+            return Failure<bool>(BillingErrorCodes.StripeError, e.Message);
+        }
     }
 }
 

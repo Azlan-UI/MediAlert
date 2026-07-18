@@ -89,13 +89,14 @@ public sealed class ZoomApiService : IZoomApiService
             using var meetingDocument = JsonDocument.Parse(meetingContent);
             var meetingId = meetingDocument.RootElement.GetProperty("id").GetInt64().ToString();
             var joinUrl = meetingDocument.RootElement.GetProperty("join_url").GetString()!;
+            var startUrl = meetingDocument.RootElement.GetProperty("start_url").GetString()!;
 
-            return (meetingId, joinUrl);
+            return (meetingId, $"{startUrl}|{joinUrl}");
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Failed to create Zoom meeting via API. Using fallback.");
-            return ($"Z-ERR-{Guid.NewGuid().ToString().Substring(0, 8).ToUpper()}", $"https://zoom.us/j/error_fallback");
+            return ($"Z-ERR-{Guid.NewGuid().ToString().Substring(0, 8).ToUpper()}", "https://zoom.us/j/error_fallback|https://zoom.us/j/error_fallback");
         }
     }
 }

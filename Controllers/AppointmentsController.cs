@@ -92,6 +92,22 @@ public class AppointmentsController : ControllerBase
         return ToActionResult(result);
     }
 
+    [HttpPost("{appointmentId}/status")]
+    [Authorize(Roles = UserRoles.Doctor)]
+    public async Task<IActionResult> UpdateStatus(Guid appointmentId, [FromBody] string status, CancellationToken cancellationToken)
+    {
+        var result = await _appointmentService.UpdateConsultationStatusAsync(appointmentId, status, cancellationToken);
+        return ToActionResult(result);
+    }
+
+    [HttpPost("{appointmentId}/mark-link-opened")]
+    [AllowAnonymous] // Allowing anyone with link to mark it opened, or keeping authorize if only user can. Let's keep Authorize since [Authorize] is on class. Wait, both Patient and Doctor can do this.
+    public async Task<IActionResult> MarkLinkOpened(Guid appointmentId, CancellationToken cancellationToken)
+    {
+        var result = await _appointmentService.MarkLinkOpenedAsync(appointmentId, cancellationToken);
+        return ToActionResult(result);
+    }
+
     private Guid GetUserId() => MediAlert.Extensions.ClaimsPrincipalExtensions.GetUserId(User);
 
     private IActionResult ToActionResult<T>(AppointmentServiceResult<T> result)

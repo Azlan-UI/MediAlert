@@ -98,6 +98,22 @@ public class OpenFdaController : ControllerBase
         };
     }
 
+    [HttpGet("interactions/check")]
+    public async Task<IActionResult> CheckInteractions(
+        [FromQuery] string drugs,
+        [FromServices] MediAlert.Services.InteractionEngine.IDrugInteractionAggregator aggregator,
+        CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(drugs)) return BadRequest("At least one drug must be specified.");
+
+        var drugNames = drugs.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(d => d.Trim()).ToList();
+        var results = await aggregator.CheckAllInteractionsAsync(drugNames, cancellationToken);
+        
+        return Ok(new { 
+            Interactions = results
+        });
+    }
+
     [HttpPost("reports")]
     [Authorize(Roles = "Patient")]
     public async Task<IActionResult> SaveReport([FromBody] SaveInteractionReportRequest request, CancellationToken cancellationToken)

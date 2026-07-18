@@ -208,12 +208,8 @@ h1:focus {
 }
 
 @media (max-width: 768px) {
-    html, body {
-        font-size: 11pt;
-    }
-    
     .content {
-        padding: 1.25rem;
+        padding: 1rem;
     }
     
     /* Make tables responsive so they don't break horizontal layouts on small screens */
@@ -223,4 +219,252 @@ h1:focus {
         overflow-x: auto;
         -webkit-overflow-scrolling: touch;
     }
+    
+    /* Prevent table columns from squishing together */
+    .table th, .table td {
+        white-space: nowrap;
+    }
+
+    /* Globally stack form fields on mobile to prevent congestion */
+    .field-row {
+        grid-template-columns: 1fr !important;
+        flex-direction: column !important;
+        gap: 1rem !important;
+    }
 }
+
+/* Shared Premium Auth (Login, Forgot Password, Reset Password, SignUp) Page Styles */
+.login-shell, .signup-shell {
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: linear-gradient(135deg, #f0f4fd 0%, #e1e9fb 100%);
+    font-family: 'Inter', -apple-system, sans-serif;
+    padding: 2rem;
+    width: 100%;
+}
+
+.login-panel, .signup-panel {
+    background: rgba(255, 255, 255, 0.95);
+    backdrop-filter: blur(10px);
+    border-radius: 24px;
+    box-shadow: 0 20px 40px rgba(0, 0, 0, 0.08), 0 1px 3px rgba(0, 0, 0, 0.05);
+    width: 100%;
+    max-width: 440px;
+    padding: 3rem;
+    position: relative;
+    overflow: hidden;
+}
+
+.signup-panel {
+    max-width: 500px;
+}
+
+.login-panel::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 6px;
+    background: linear-gradient(90deg, #3b82f6, #60a5fa);
+}
+
+.signup-panel::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 6px;
+    background: linear-gradient(90deg, #10b981, #34d399);
+}
+
+.login-header, .signup-header {
+    text-align: center;
+    margin-bottom: 2.5rem;
+}
+
+.eyebrow {
+    color: #3b82f6;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 1.5px;
+    font-size: 0.85rem;
+    margin-bottom: 0.5rem;
+    text-align: center;
+}
+
+.signup-header .eyebrow {
+    color: #10b981;
+}
+
+.login-header h1, .signup-header h1 {
+    font-size: 2.25rem;
+    font-weight: 800;
+    color: #1e293b;
+    margin: 0;
+    letter-spacing: -0.5px;
+}
+
+.field-group {
+    margin-bottom: 1.5rem;
+}
+
+.field-group label {
+    display: block;
+    font-weight: 600;
+    color: #475569;
+    margin-bottom: 0.5rem;
+    font-size: 0.95rem;
+}
+
+.login-button {
+    width: 100%;
+    padding: 1rem;
+    background: #3b82f6;
+    color: white;
+    border: none;
+    border-radius: 12px;
+    font-size: 1.1rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.2s ease;
+    margin-top: 1rem;
+    box-shadow: 0 4px 14px rgba(59, 130, 246, 0.4);
+}
+
+.login-button:hover:not(:disabled) {
+    background: #2563eb;
+    transform: translateY(-2px);
+    box-shadow: 0 6px 20px rgba(59, 130, 246, 0.5);
+}
+
+.login-button:disabled {
+    background: #94a3b8;
+    cursor: not-allowed;
+    box-shadow: none;
+    transform: none;
+}
+
+.login-error {
+    background: #fef2f2;
+    color: #ef4444;
+    padding: 1rem;
+    border-radius: 12px;
+    margin-bottom: 1.5rem;
+    font-size: 0.9rem;
+    font-weight: 500;
+    border: 1px solid #fca5a5;
+    text-align: center;
+}
+
+.signup-link-container {
+    margin-top: 2rem;
+    text-align: center;
+    font-size: 0.95rem;
+    color: #64748b;
+}
+
+.signup-link {
+    color: #3b82f6;
+    font-weight: 600;
+    text-decoration: none;
+    transition: color 0.2s;
+}
+
+.signup-link:hover {
+    color: #1d4ed8;
+    text-decoration: underline;
+}
+
+/* Force layout reset for non-sidebar pages to eliminate the left white margin */
+main.no-sidebar-main, .no-sidebar-main {
+    margin-left: 0 !important;
+}
+
+/* Base Body Styles */
+body, html {
+    background-color: #f8fafc;
+}
+
+@media (max-width: 768px) {
+    .login-shell, .signup-shell {
+        padding: 1rem;
+    }
+    .login-panel, .signup-panel {
+        padding: 1.5rem;
+    }
+
+    /* ── Global mobile spacing reduction ── */
+    html, body {
+        font-size: 13pt;
+        overflow-x: hidden; /* Hard enforcement against horizontal scroll */
+        width: 100vw;
+    }
+
+    /* Reduce Bootstrap container padding on mobile */
+    .container-fluid, .container {
+        padding-left: 1rem;
+        padding-right: 1rem;
+        width: 100%;
+        overflow-x: hidden;
+    }
+
+    /* Reduce py-4 vertical breathing room */
+    .py-4, .py-5 {
+        padding-top: 1rem !important;
+        padding-bottom: 1rem !important;
+    }
+
+    /* Tighter heading sizes globally */
+    h1 { font-size: 1.5rem; word-wrap: break-word; }
+    h2 { font-size: 1.25rem; word-wrap: break-word; }
+    h3 { font-size: 1.1rem; word-wrap: break-word; }
+
+    /* Reduce card-body padding globally and prevent overflow */
+    .card {
+        margin-bottom: 1rem;
+        width: 100%;
+        overflow: hidden;
+    }
+    .card-body {
+        padding: 1rem;
+        word-wrap: break-word;
+    }
+
+    /* mb-4 / mb-5 — reduce bottom margins on mobile */
+    .mb-4, .mb-5, .mb-3 { margin-bottom: 1rem !important; }
+
+    /* Fix flex layouts that cause overlapping */
+    .d-flex:not(.flex-wrap):not(.flex-column) {
+        flex-wrap: wrap !important;
+    }
+
+    /* Quick Actions row wraps tightly */
+    .d-flex.flex-wrap.gap-2, .d-flex.gap-3 {
+        gap: 0.5rem !important;
+        justify-content: flex-start !important;
+    }
+
+    /* Force tables to become scrollable block elements to prevent pushing layout off-screen */
+    .table-responsive, .table {
+        display: block !important;
+        width: 100% !important;
+        overflow-x: auto !important;
+        -webkit-overflow-scrolling: touch !important;
+        white-space: nowrap;
+    }
+
+    /* Fix any rogue rows */
+    .row {
+        margin-left: 0;
+        margin-right: 0;
+    }
+    
+    .col-md-4, .col-md-8, .col-md-6, .col-12 {
+        padding-left: 0.5rem;
+        padding-right: 0.5rem;
+    }
+}

@@ -12,4 +12,7 @@ public sealed class PatientMedicationResponse
     public DateOnly? EndDate { get; set; }
     public bool IsActive { get; set; }
     public List<PatientDoseScheduleResponse> DoseSchedules { get; set; } = [];
+    public string? PrescribingPhysician { get; set; }
+    public string? PharmacyName { get; set; }
+    public int CurrentStock { get; set; }
 }

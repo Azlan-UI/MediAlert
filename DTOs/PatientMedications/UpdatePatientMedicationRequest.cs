@@ -28,6 +28,13 @@ public class UpdatePatientMedicationRequest
     [MaxLength(100)]
     public string? PrescribingPhysician { get; set; }
 
-    [MaxLength(100)]
     public string? PharmacyName { get; set; }
+
+    public int CurrentStock { get; set; } = 0;
+
+    /// <summary>
+    /// The original drug name before this edit. If it differs from DrugName, 
+    /// the backend will re-run the interaction report. Leave null when adding a new medicine.
+    /// </summary>
+    public string? OriginalDrugName { get; set; }
 }

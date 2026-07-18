@@ -7,6 +7,7 @@ public interface IStripeBillingService
     Task<BillingServiceResult<CheckoutSessionResponse>> CreateCheckoutSessionAsync(Guid patientId, CreateSubscriptionCheckoutRequest request, CancellationToken cancellationToken = default);
     Task<BillingServiceResult<CheckoutSessionResponse>> CreateDoctorCheckoutSessionAsync(Guid doctorId, CreateSubscriptionCheckoutRequest request, CancellationToken cancellationToken = default);
     Task<BillingServiceResult<bool>> VerifyDoctorCheckoutSessionAsync(Guid doctorId, string sessionId, CancellationToken cancellationToken = default);
+    Task<BillingServiceResult<bool>> VerifyPatientCheckoutSessionAsync(Guid patientId, string sessionId, CancellationToken cancellationToken = default);
     Task<BillingServiceResult<bool>> HandleWebhookAsync(string payload, string signature, CancellationToken cancellationToken = default);
     Task<BillingServiceResult<SubscriptionResponse>> UpgradeSubscriptionAsync(Guid patientId, UpgradeSubscriptionRequest request, CancellationToken cancellationToken = default);
     Task<BillingServiceResult<SubscriptionResponse>> DowngradeSubscriptionAsync(Guid patientId, string newTier, CancellationToken cancellationToken = default);

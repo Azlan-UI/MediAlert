@@ -7,7 +7,7 @@
 <div class="splash-container">
     <div class="splash-content">
         <div class="logo-wrapper">
-            <span class="bi bi-heart-pulse-fill splash-icon"></span>
+            <i class="bi bi-heart-pulse-fill splash-icon"></i>
         </div>
         <h1 class="splash-title">MediAlert</h1>
         <p class="splash-tagline">Your Health, Our Priority</p>
@@ -26,6 +26,7 @@
     {
         if (firstRender)
         {
+            await Task.Delay(1500); // Show splash screen for 1.5 seconds
             var token = await JS.InvokeAsync<string?>("localStorage.getItem", "medialert_token");
             if (!string.IsNullOrEmpty(token))
             {
@@ -35,12 +36,11 @@
                 else if (string.Equals(role, "Caregiver", StringComparison.OrdinalIgnoreCase)) Navigation.NavigateTo("/caregiver/dashboard");
                 else if (string.Equals(role, "Admin", StringComparison.OrdinalIgnoreCase)) Navigation.NavigateTo("/admin/dashboard");
                 else Navigation.NavigateTo("/login");
-                return;
             }
-
-            // Wait for 4.5 seconds to show the splash screen
-            await Task.Delay(4500);
-            Navigation.NavigateTo("/login");
+            else
+            {
+                Navigation.NavigateTo("/login");
+            }
         }
     }
 }

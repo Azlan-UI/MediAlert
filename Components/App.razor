@@ -13,19 +13,92 @@
     
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" />
     <link rel="stylesheet" href="@Assets["lib/bootstrap/dist/css/bootstrap.min.css"]" />
-    <link rel="stylesheet" href="@Assets["app.css"]" />
+    <link rel="stylesheet" href="app.css?v=@Guid.NewGuid().ToString()" />
     <link rel="stylesheet" href="@Assets["MediAlert.styles.css"]" />
     <ImportMap />
     <link rel="icon" type="image/png" href="favicon.png" />
     <HeadOutlet @rendermode="InteractiveServer" />
+    
+    <script>
+        // Lock zoom on mobile/touch devices only — desktop/laptop users can zoom freely
+        (function () {
+            var isTouchDevice = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0);
+            var isMobile = window.matchMedia('(max-width: 1024px)').matches;
+            if (isTouchDevice || isMobile) {
+                // Re-apply restrictive viewport for mobile
+                var meta = document.querySelector('meta[name="viewport"]');
+                if (meta) {
+                    meta.setAttribute('content', 'width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no');
+                }
+                // Prevent pinch-to-zoom gesture
+                document.addEventListener('touchmove', function (e) {
+                    if (e.touches.length > 1) { e.preventDefault(); }
+                }, { passive: false });
+            }
+        })();
+    </script>
 </head>
 
 <body>
+    <style>
+        .splash-loading-dots { display: flex; justify-content: center; gap: 8px; margin-top: 30px; }
+        .splash-dot { width: 12px; height: 12px; background-color: #3b82f6; border-radius: 50%; animation: splash-bounce 1.4s infinite ease-in-out both; }
+        .splash-dot:nth-child(1) { animation-delay: -0.32s; }
+        .splash-dot:nth-child(2) { animation-delay: -0.16s; }
+        @@keyframes splash-bounce { 0%, 80%, 100% { transform: scale(0); } 40% { transform: scale(1); } }
+    </style>
+    <div id="global-splash" style="display: flex; justify-content: center; align-items: center; height: 100vh; width: 100vw; background: linear-gradient(135deg, #f0f4fd 0%, #e1e9fb 100%); position: fixed; top: 0; left: 0; z-index: 99999; transition: opacity 0.5s ease-out;">
+        <div style="text-align: center;">
+            <div style="width: 120px; height: 120px; background: white; border-radius: 50%; display: flex; justify-content: center; align-items: center; margin: 0 auto 24px; box-shadow: 0 10px 25px rgba(59, 130, 246, 0.15);">
+                <span class="bi bi-heart-pulse-fill" style="font-size: 4rem; color: #3b82f6;"></span>
+            </div>
+            <h1 style="font-size: 3rem; font-weight: 800; color: #1e293b; margin: 0 0 8px; font-family: 'Inter', sans-serif;">MediAlert</h1>
+            <p style="font-size: 1.25rem; color: #64748b; font-weight: 500;">Your Health, Our Priority</p>
+            
+            <div class="splash-loading-dots">
+                <div class="splash-dot"></div>
+                <div class="splash-dot"></div>
+                <div class="splash-dot"></div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        var splashMinTime = 1500; // minimum ms to show the splash
+        var splashStart = Date.now();
+        var splashDone = false;
+
+        function hideSplash() {
+            if (splashDone) return;
+            splashDone = true;
+            var elapsed = Date.now() - splashStart;
+            var remaining = Math.max(0, splashMinTime - elapsed);
+            setTimeout(function () {
+                var splash = document.getElementById('global-splash');
+                if (splash) {
+                    splash.style.opacity = '0';
+                    setTimeout(function () { splash.style.display = 'none'; }, 500);
+                }
+            }, remaining);
+        }
+
+        // Hide when Blazor fires its first render (most reliable signal)
+        document.addEventListener('enhancedload', hideSplash);
+
+        // Fallback: hide after 5 seconds in case Blazor signal never fires
+        setTimeout(hideSplash, 5000);
+    </script>
+
     <Routes @rendermode="InteractiveServer" />
     <ReconnectModal />
     <script src="_framework/blazor.web.js"></script>
     <script src="js/notifications.js"></script>
     <script src="js/utils.js"></script>
+    <script>
+        if ('serviceWorker' in navigator) {
+            navigator.serviceWorker.register('service-worker.js');
+        }
+    </script>
 </body>
 
 </html>

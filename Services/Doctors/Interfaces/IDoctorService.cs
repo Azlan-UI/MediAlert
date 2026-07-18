@@ -14,4 +14,5 @@ public interface IDoctorService
 
     Task<DoctorServiceResult<ConsultationDetailsResponse>> GetConsultationDetailsAsync(Guid consultationId, string userId, CancellationToken cancellationToken = default);
     Task<DoctorServiceResult<List<DateTime>>> GetBookedSlotsAsync(Guid doctorId, DateTime date, CancellationToken cancellationToken = default);
+    Task<DoctorServiceResult<bool>> CancelConsultationByDoctorAsync(Guid consultationId, Guid doctorId, CancellationToken cancellationToken = default);
 }

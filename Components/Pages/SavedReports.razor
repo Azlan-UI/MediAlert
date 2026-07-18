@@ -8,10 +8,26 @@
 <PageTitle>Saved Interaction Reports</PageTitle>
 
 <div class="container-fluid py-4">
-    <div class="row mb-4">
-        <div class="col-12">
-            <h2 class="fw-bold" style="color: #2c3e50;">Saved Interaction Reports</h2>
-            <p class="text-muted">Review your previously saved drug interaction checks.</p>
+    <div class="row mb-4 align-items-center">
+        <div class="col-md-8">
+            <h2 class="fw-bold" style="color: #2c3e50; margin-bottom: 0.25rem;">Saved Interaction Reports</h2>
+            <p class="text-muted mb-0">Review your previously saved drug interaction checks.</p>
+        </div>
+        <div class="col-md-4 text-md-end mt-2 mt-md-0">
+            @if (reports != null && reports.Count > 0)
+            {
+                <button class="btn btn-primary shadow-sm" @onclick="DownloadPdfAsync" disabled="@isDownloading">
+                    @if (isDownloading)
+                    {
+                        <span class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>
+                        <span>Preparing PDF...</span>
+                    }
+                    else
+                    {
+                        <i class="bi bi-file-earmark-pdf-fill me-2"></i><span>Download All as PDF</span>
+                    }
+                </button>
+            }
         </div>
     </div>
 
@@ -37,7 +53,7 @@
                     <div class="card h-100 shadow-sm border-0">
                         <div class="card-body">
                             <h5 class="card-title fw-bold">Query: @report.QueryDrugName</h5>
-                            <h6 class="card-subtitle mb-2 text-muted">@report.GeneratedAt.ToString("MMM dd, yyyy HH:mm")</h6>
+                            <h6 class="card-subtitle mb-2 text-muted">@GetClientTime(report.GeneratedAt)</h6>
                             
                             <p class="mb-1"><strong>Severity:</strong> 
                                 <span class="badge @(GetSeverityBadge(report.SeverityLevel))">@report.SeverityLevel</span>
@@ -45,8 +61,13 @@
                             
                             <p class="small mb-2"><strong>Compared against:</strong> @report.ExistingDrugNames</p>
                             
-                            <div class="alert alert-secondary py-2 small mb-0">
-                                @report.ExplanationText
+                            <div class="d-flex flex-column gap-2 small">
+                                @foreach (var line in (report.ExplanationText ?? "").Split('\n', StringSplitOptions.RemoveEmptyEntries))
+                                {
+                                    <div class="p-3 rounded-3 shadow-sm border" style="@GetLineStyle(line)">
+                                        @line
+                                    </div>
+                                }
                             </div>
                         </div>
                     </div>
@@ -62,15 +83,30 @@
     private string? token;
     private string? errorMessage;
     private bool isLoading;
+    private bool isDownloading;
+    private int clientTimezoneOffsetMinutes = 0;
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         if (firstRender)
         {
             token = await JS.InvokeAsync<string?>("localStorage.getItem", "medialert_token");
+            try
+            {
+                // getTimezoneOffset() returns difference in minutes between UTC and Local (UTC - Local)
+                clientTimezoneOffsetMinutes = await JS.InvokeAsync<int>("eval", "new Date().getTimezoneOffset()");
+            }
+            catch {}
+
             await LoadReportsAsync();
             StateHasChanged();
         }
+    }
+
+    private string GetClientTime(DateTime serverTime)
+    {
+        var utcTime = serverTime.Kind == DateTimeKind.Utc ? serverTime : DateTime.SpecifyKind(serverTime, DateTimeKind.Utc);
+        return utcTime.AddMinutes(-clientTimezoneOffsetMinutes).ToString("MMM dd, yyyy HH:mm");
     }
 
     private async Task LoadReportsAsync()
@@ -106,14 +142,65 @@
         }
     }
 
-    private string GetSeverityBadge(string severity) => severity switch
+    private async Task DownloadPdfAsync()
     {
-        "Minor" => "bg-info",
-        "Moderate" => "bg-warning",
-        "Major" => "bg-danger",
-        "Contraindicated" => "bg-dark",
+        isDownloading = true;
+        errorMessage = null;
+
+        try
+        {
+            var http = new HttpClient { BaseAddress = new Uri(Navigation.BaseUri) };
+            if (!string.IsNullOrWhiteSpace(token))
+            {
+                http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+            }
+
+            var response = await http.GetAsync("api/v1/Reports/interactions/pdf");
+            if (!response.IsSuccessStatusCode)
+            {
+                errorMessage = "Could not generate PDF: " + await response.Content.ReadAsStringAsync();
+                return;
+            }
+
+            var pdfBytes = await response.Content.ReadAsByteArrayAsync();
+            var base64 = Convert.ToBase64String(pdfBytes);
+            var filename = $"SavedInteractionReports_{DateTime.Now:yyyyMMdd}.pdf";
+            
+            await JS.InvokeVoidAsync("downloadFileFromBase64", base64, filename, "application/pdf");
+        }
+        catch (Exception ex)
+        {
+            errorMessage = "Error downloading PDF: " + ex.Message;
+        }
+        finally
+        {
+            isDownloading = false;
+            StateHasChanged();
+        }
+    }
+
+    private string GetSeverityBadge(string severity) => severity?.ToLower() switch
+    {
+        "high" or "major" or "severe" => "bg-danger",
+        "moderate" => "bg-warning text-dark",
+        "minor" or "low" => "bg-info",
+        "contraindicated" => "bg-dark",
         _ => "bg-secondary"
     };
+
+    private string GetLineStyle(string line)
+    {
+        var l = line.ToLower();
+        if (l.Contains("(high)") || l.Contains("(major)") || l.Contains("(severe)"))
+        {
+            return "background-color: #fff5f5; border-left: 5px solid #dc3545 !important; color: #842029; border-color: #f8d7da;";
+        }
+        if (l.Contains("(moderate)"))
+        {
+            return "background-color: #fffbeb; border-left: 5px solid #ffc107 !important; color: #664d03; border-color: #fff3cd;";
+        }
+        return "background-color: #f8f9fa; border-left: 5px solid #6c757d !important; color: #212529; border-color: #e2e3e5;";
+    }
 
     public class InteractionReportDto
     {

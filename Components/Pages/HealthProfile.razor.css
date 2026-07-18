@@ -165,3 +165,51 @@ label {
 .btn-danger:hover {
     background-color: #dc2626;
 }
+
+/* ── Mobile ── */
+@media (max-width: 768px) {
+    .profile-page {
+        padding: 0.75rem 0.5rem;
+        align-items: flex-start;
+    }
+
+    .profile-panel {
+        padding: 1.25rem 1rem;
+        border-radius: 8px;
+    }
+
+    /* Single-column field rows on mobile */
+    .field-row {
+        grid-template-columns: 1fr;
+        gap: 0;
+    }
+
+    .profile-header {
+        margin-bottom: 1.25rem;
+    }
+
+    h1 {
+        font-size: 1.4rem;
+    }
+
+    .field-group {
+        margin-bottom: 1rem;
+    }
+
+    /* Reduce profile list top spacing */
+    .profile-list {
+        margin-top: 1.5rem;
+        padding-top: 1.25rem;
+    }
+
+    /* Condition items: stack delete button below content */
+    .profile-item {
+        flex-direction: column;
+        gap: 0.75rem;
+        padding: 1rem;
+    }
+
+    .profile-item-details strong {
+        font-size: 1rem;
+    }
+}

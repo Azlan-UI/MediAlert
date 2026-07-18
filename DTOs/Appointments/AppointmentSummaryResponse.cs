@@ -15,4 +15,8 @@ public sealed class AppointmentSummaryResponse
   public string Status { get; set; } = string.Empty;
 
   public string? Location { get; set; }
+
+  public string DoctorFullName { get; set; } = string.Empty;
+
+  public int DurationMinutes { get; set; }
 }

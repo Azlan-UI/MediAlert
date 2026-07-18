@@ -1,16 +1,25 @@
 @page "/patient/interaction-checker"
 @rendermode InteractiveServer
+@using System.Security.Claims
 @using System.Net.Http.Headers
 @using System.Text.Json
+@using System.Threading
+@using MediAlert.Data
+@using MediAlert.Models
+@using Microsoft.EntityFrameworkCore
+@using Microsoft.AspNetCore.Components.Authorization
 @using MediAlert.DTOs.OpenFda
 @using MediAlert.DTOs.PatientMedications
+@implements IDisposable
+@inject ApplicationDbContext DbContext
+@inject AuthenticationStateProvider AuthStateProvider
 @inject NavigationManager Navigation
 @inject IJSRuntime JS
 
 <div class="container-fluid py-4">
     <div class="row mb-4">
         <div class="col-12">
-            <h2 class="fw-bold text-dark mb-2">Drug Interaction Checker</h2>
+            <h2 class="fw-bold text-dark mb-2">Medication Safety & Details</h2>
             <p class="text-muted">Check your medications for potential interactions and safety warnings powered by OpenFDA.</p>
         </div>
     </div>
@@ -47,10 +56,81 @@
                         <div class="mt-4">
                             <div class="d-flex justify-content-between align-items-center mb-3">
                                 <h5 class="fw-bold mb-0">Results for "@drugSearchResult.Query"</h5>
-                                <button class="btn btn-sm btn-outline-primary rounded-pill px-3 shadow-sm" @onclick="SaveReport">
-                                    <i class="bi bi-bookmark-plus me-1"></i> Save Report
-                                </button>
                             </div>
+
+                            @if (isCheckingInteractions)
+                            {
+                                <div class="alert alert-info border-0 rounded-4 py-3 mb-4 d-flex align-items-center">
+                                    <span class="spinner-border spinner-border-sm me-3" role="status" aria-hidden="true"></span>
+                                    <div>Checking clinical drug-to-drug interactions using NIH RxNav API...</div>
+                                </div>
+                            }
+                            else if (rxNavInteractions.Count > 0)
+                            {
+                                <div class="card border-0 shadow-sm rounded-4 mb-4" style="border-left: 5px solid #6c5ce7 !important; background-color: #fcfcff;">
+                                    <div class="card-body p-4">
+                                        <h5 class="fw-bold text-primary mb-3"><i class="bi bi-shield-check-fill me-2"></i>Multi-Source Drug Interactions</h5>
+                                        <div class="table-responsive">
+                                            <table class="table table-hover align-middle small mb-0">
+                                                <thead class="table-light">
+                                                    <tr>
+                                                        <th>Medication Pair</th>
+                                                        <th>Severity</th>
+                                                        <th>Description / Clinical Explanation</th>
+                                                        <th>Recommendation</th>
+                                                        <th>Supporting Evidence & Confidence</th>
+                                                    </tr>
+                                                </thead>
+                                                <tbody>
+                                                    @foreach (var inter in rxNavInteractions)
+                                                    {
+                                                        <tr>
+                                                            <td>
+                                                                <div class="fw-bold text-dark">@inter.DrugA + @inter.DrugB</div>
+                                                                <div class="text-muted small mt-0.5">Generic: @inter.GenericNames</div>
+                                                                <div class="mt-1">
+                                                                    @foreach (var src in inter.SourcesUsed)
+                                                                    {
+                                                                        <span class="badge bg-secondary bg-opacity-10 text-secondary border border-secondary-subtle me-1">@src</span>
+                                                                    }
+                                                                </div>
+                                                            </td>
+                                                            <td>
+                                                                <span class="badge @inter.SeverityBadgeClass rounded-pill px-2.5 py-1 text-uppercase">@inter.Severity</span>
+                                                            </td>
+                                                            <td>
+                                                                <p class="mb-1 fw-semibold text-dark">@inter.Description</p>
+                                                                <p class="mb-0 text-muted small" style="white-space: pre-line;">@inter.ClinicalExplanation</p>
+                                                            </td>
+                                                            <td>
+                                                                <p class="mb-0 fw-semibold text-success">@inter.Recommendation</p>
+                                                            </td>
+                                                            <td>
+                                                                <div class="d-flex flex-column gap-1">
+                                                                    @foreach (var ev in inter.SupportingEvidence)
+                                                                    {
+                                                                        <span class="text-muted small">@ev</span>
+                                                                    }
+                                                                </div>
+                                                                <div class="mt-2 text-warning fw-bold">
+                                                                    Confidence: @inter.ConfidenceScore (@inter.ConfidenceText)
+                                                                </div>
+                                                            </td>
+                                                        </tr>
+                                                    }
+                                                </tbody>
+                                            </table>
+                                        </div>
+                                    </div>
+                                </div>
+                            }
+                            else if (!string.IsNullOrEmpty(interactionMessage))
+                            {
+                                <div class="alert alert-success border-0 rounded-4 py-3 mb-4 d-flex align-items-center">
+                                    <i class="bi bi-check-circle-fill text-success me-3 fs-5"></i>
+                                    <div>@interactionMessage</div>
+                                </div>
+                            }
                             
                             @if (drugSearchResult.Results.Count == 0)
                             {
@@ -64,30 +144,112 @@
                                 <div class="d-flex flex-column gap-3">
                                     @foreach (var drug in drugSearchResult.Results)
                                     {
-                                        <div class="card bg-light border-0 rounded-4">
-                                            <div class="card-body">
-                                                <h6 class="fw-bold text-dark mb-1">@DisplayNames(drug)</h6>
-                                                <p class="small text-muted mb-3"><i class="bi bi-building me-1"></i> @DisplayList(drug.ManufacturerNames)</p>
-                                                
-                                                @if (drug.Warnings.Count > 0)
-                                                {
-                                                    <div class="alert alert-warning border-0 rounded-3 py-2 mb-2 small d-flex align-items-start">
-                                                        <i class="bi bi-exclamation-triangle-fill text-warning me-2 mt-1"></i>
-                                                        <div>
-                                                            <strong>Warning:</strong> @drug.Warnings[0]
-                                                        </div>
+                                        <div class="card bg-white border border-light-subtle shadow-sm rounded-4 mb-3">
+                                            <div class="card-body p-4">
+                                                <div class="d-flex justify-content-between align-items-start mb-3">
+                                                    <div>
+                                                        <h4 class="fw-bold text-primary mb-1">@DisplayNames(drug)</h4>
+                                                        <p class="text-muted small mb-0"><i class="bi bi-building me-1"></i> @DisplayList(drug.ManufacturerNames)</p>
                                                     </div>
-                                                }
+                                                </div>
 
-                                                @if (drug.DrugInteractions.Count > 0)
-                                                {
-                                                    <div class="alert alert-danger border-0 rounded-3 py-2 mb-0 small d-flex align-items-start">
-                                                        <i class="bi bi-exclamation-octagon-fill text-danger me-2 mt-1"></i>
-                                                        <div>
-                                                            <strong>Interaction Note:</strong> @drug.DrugInteractions[0]
-                                                        </div>
+                                                <div class="row g-4 mt-1">
+                                                    <!-- Section 1: Identification & Basic Info -->
+                                                    <div class="col-md-6">
+                                                        <h6 class="fw-bold text-dark border-bottom pb-2 mb-3"><i class="bi bi-info-circle me-2 text-info"></i>1. Identification & Basic Info</h6>
+                                                        <ul class="list-unstyled d-flex flex-column gap-2 small">
+                                                            <li><strong>Brand Name:</strong> @DisplayList(drug.BrandNames)</li>
+                                                            <li><strong>Generic Name:</strong> @DisplayList(drug.GenericNames)</li>
+                                                            <li><strong>Active Ingredient(s):</strong> @DisplayList(drug.ActiveIngredients)</li>
+                                                            <li><strong>National Drug Code (NDC):</strong> @DisplayList(drug.Ndcs)</li>
+                                                            <li><strong>Dosage Form:</strong> @DisplayList(drug.DosageForms)</li>
+                                                            <li><strong>Route of Administration:</strong> @DisplayList(drug.Routes)</li>
+                                                            <li><strong>Product Strength:</strong> @DisplayList(drug.ProductStrength)</li>
+                                                            <li><strong>Inactive Ingredients:</strong> @DisplayList(drug.InactiveIngredients)</li>
+                                                            <li><strong>Pharmacologic Class & Category:</strong> @DisplayList(drug.PharmClasses)</li>
+                                                        </ul>
                                                     </div>
-                                                }
+
+                                                    <!-- Section 2: Usage & Instructions -->
+                                                    <div class="col-md-6">
+                                                        <h6 class="fw-bold text-dark border-bottom pb-2 mb-3"><i class="bi bi-journal-medical me-2 text-success"></i>2. Usage & Instructions</h6>
+                                                        <ul class="list-unstyled d-flex flex-column gap-3 small">
+                                                            <li>
+                                                                <strong>Purpose & Indications:</strong> 
+                                                                <p class="text-muted mb-0 mt-1">@DisplayListLong(drug.PurposeAndIndications)</p>
+                                                            </li>
+                                                            <li>
+                                                                <strong>Dosage & Administration Instructions:</strong> 
+                                                                <p class="text-muted mb-0 mt-1">@DisplayListLong(drug.DosageAndAdministration)</p>
+                                                            </li>
+                                                            <li>
+                                                                <strong>Storage Instructions:</strong> 
+                                                                <p class="text-muted mb-0 mt-1">@DisplayListLong(drug.StorageInstructions)</p>
+                                                            </li>
+                                                        </ul>
+                                                    </div>
+                                                </div>
+
+                                                <hr class="my-4" />
+
+                                                <div class="row g-4">
+                                                    <!-- Section 3: Warnings & Side Effects -->
+                                                    <div class="col-md-6">
+                                                        <h6 class="fw-bold text-dark border-bottom pb-2 mb-3"><i class="bi bi-exclamation-triangle me-2 text-warning"></i>3. Warnings & Side Effects</h6>
+                                                        <ul class="list-unstyled d-flex flex-column gap-3 small">
+                                                            @if (drug.BoxedWarnings.Count > 0)
+                                                            {
+                                                                <li>
+                                                                    <span class="badge bg-danger text-white rounded-pill px-2 py-1 mb-1">Boxed Warnings</span>
+                                                                    <p class="text-danger fw-semibold mb-0">@DisplayListLong(drug.BoxedWarnings)</p>
+                                                                </li>
+                                                            }
+                                                            <li>
+                                                                <strong>Contraindications:</strong> 
+                                                                <p class="text-muted mb-0 mt-1">@DisplayListLong(drug.Contraindications)</p>
+                                                            </li>
+                                                            <li>
+                                                                <strong>Warnings and Precautions:</strong> 
+                                                                <p class="text-muted mb-0 mt-1">@DisplayListLong(drug.Warnings)</p>
+                                                            </li>
+                                                            <li>
+                                                                <strong>Side Effects & Serious Reactions:</strong> 
+                                                                <p class="text-muted mb-0 mt-1">@DisplayListLong(drug.AdverseReactions)</p>
+                                                            </li>
+                                                            <li>
+                                                                <strong>Pregnancy & Breastfeeding Information:</strong> 
+                                                                <p class="text-muted mb-0 mt-1">@DisplayListLong(drug.PregnancyInformation)</p>
+                                                            </li>
+                                                        </ul>
+                                                    </div>
+
+                                                    <!-- Section 4: FDA Status & Packaging -->
+                                                    <div class="col-md-6">
+                                                        <h6 class="fw-bold text-dark border-bottom pb-2 mb-3"><i class="bi bi-shield-check me-2 text-primary"></i>4. FDA Regulatory Status</h6>
+                                                        <ul class="list-unstyled d-flex flex-column gap-3 small">
+                                                            <li>
+                                                                <strong>Adverse Event Reports to FDA:</strong> 
+                                                                <span class="badge bg-light text-dark border ms-1">@drug.AdverseEventsCount</span>
+                                                            </li>
+                                                            <li>
+                                                                <strong>Drug Recalls and Recall Reasons:</strong> 
+                                                                <span class="badge bg-success bg-opacity-10 text-success border border-success-subtle ms-1">@drug.Recalls</span>
+                                                            </li>
+                                                            <li>
+                                                                <strong>Product Packaging:</strong> 
+                                                                <p class="text-muted mb-0 mt-1">@DisplayList(drug.ProductPackaging)</p>
+                                                            </li>
+                                                            <li>
+                                                                <strong>Safety Labeling Changes:</strong> 
+                                                                <p class="text-muted mb-0 mt-1">@DisplayList(drug.SafetyChanges)</p>
+                                                            </li>
+                                                            <li>
+                                                                <strong>Approval & Regulatory Info:</strong> 
+                                                                <p class="text-muted mb-0 mt-1">@DisplayList(drug.ApprovalRegulatory)</p>
+                                                            </li>
+                                                        </ul>
+                                                    </div>
+                                                </div>
                                             </div>
                                         </div>
                                     }
@@ -165,9 +327,36 @@
     
     private readonly SearchForm searchForm = new();
     
+    // RxNav interaction checking states
+    private List<MediAlert.Services.InteractionEngine.UnifiedInteractionResult> rxNavInteractions = new();
+    private bool isCheckingInteractions;
+    private string? interactionMessage;
+    
     private sealed class SearchForm
     {
         public string Query { get; set; } = string.Empty;
+    }
+
+    private readonly SemaphoreSlim _semaphore = new SemaphoreSlim(1, 1);
+
+    protected override async Task OnInitializedAsync()
+    {
+        AuthStateProvider.AuthenticationStateChanged += OnAuthStateChanged;
+        await LoadMedicinesAsync();
+    }
+
+    private void OnAuthStateChanged(Task<AuthenticationState> task)
+    {
+        InvokeAsync(async delegate
+        {
+            await LoadMedicinesAsync();
+            StateHasChanged();
+        });
+    }
+
+    public void Dispose()
+    {
+        AuthStateProvider.AuthenticationStateChanged -= OnAuthStateChanged;
     }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
@@ -175,25 +364,49 @@
         if (firstRender)
         {
             token = await JS.InvokeAsync<string?>("localStorage.getItem", "medialert_token");
-            await LoadMedicinesAsync();
-            StateHasChanged();
+            if (string.IsNullOrWhiteSpace(token))
+            {
+                Navigation.NavigateTo("/login");
+            }
+            else
+            {
+                StateHasChanged();
+            }
         }
     }
 
     private async Task LoadMedicinesAsync()
     {
-        isLoadingMedicines = true;
-        errorMessage = null;
-
+        await _semaphore.WaitAsync();
         try
         {
-            using var http = CreateHttpClient();
-            var response = await http.GetAsync("api/patient/medicines");
+            isLoadingMedicines = true;
+            errorMessage = null;
+            
+            var authState = await AuthStateProvider.GetAuthenticationStateAsync();
+            var user = authState.User;
+            if (!(user.Identity?.IsAuthenticated ?? false)) return;
 
-            if (response.IsSuccessStatusCode)
-            {
-                medicineList = await response.Content.ReadFromJsonAsync<PatientMedicationListResponse>(JsonOptions);
-            }
+            string userId = user.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+            if (string.IsNullOrEmpty(userId)) return;
+
+            var patient = await DbContext.Patients.FirstOrDefaultAsync(p => p.UserId == userId);
+            if (patient == null) return;
+
+            var medicines = await DbContext.Medications
+                .AsNoTracking()
+                .Where(m => m.PatientId == patient.PatientId && m.IsActive)
+                .OrderByDescending(m => m.CreatedAt)
+                .Select(m => new PatientMedicationResponse
+                {
+                    MedicationId = m.MedicationId,
+                    DrugName = m.DrugName,
+                    DosageStrength = m.DosageStrength,
+                    DosageForm = m.DosageForm,
+                    FrequencyPerDay = m.FrequencyPerDay
+                }).ToListAsync();
+
+            medicineList = new PatientMedicationListResponse { Medicines = medicines };
         }
         catch (Exception ex)
         {
@@ -202,6 +415,7 @@
         finally
         {
             isLoadingMedicines = false;
+            try { _semaphore.Release(); } catch (ObjectDisposedException) { }
         }
     }
 
@@ -227,6 +441,8 @@
             if (response.IsSuccessStatusCode)
             {
                 drugSearchResult = await response.Content.ReadFromJsonAsync<OpenFdaDrugSearchResponse>(JsonOptions);
+                // Trigger RxNav/RxNorm interaction checks against existing meds
+                await CheckRxNavInteractionsAsync(searchForm.Query);
             }
             else
             {
@@ -241,6 +457,65 @@
         {
             isSearching = false;
         }
+    }
+
+    private async Task CheckRxNavInteractionsAsync(string searchedDrug)
+    {
+        rxNavInteractions.Clear();
+        interactionMessage = null;
+        
+        if (medicineList?.Medicines == null || medicineList.Medicines.Count == 0) return;
+
+        isCheckingInteractions = true;
+        await InvokeAsync(StateHasChanged);
+
+        try
+        {
+            var allDrugs = medicineList.Medicines.Select(m => m.DrugName).ToList();
+            if (!allDrugs.Contains(searchedDrug, StringComparer.OrdinalIgnoreCase))
+            {
+                allDrugs.Add(searchedDrug);
+            }
+
+            var joinedDrugs = string.Join(",", allDrugs);
+            using var http = CreateHttpClient();
+            var response = await http.GetAsync($"api/openfda/drugs/interactions/check?drugs={Uri.EscapeDataString(joinedDrugs)}");
+            
+            if (response.IsSuccessStatusCode)
+            {
+                var result = await response.Content.ReadFromJsonAsync<RxNavCheckResult>(JsonOptions);
+                if (result?.Interactions != null)
+                {
+                    rxNavInteractions = result.Interactions
+                        .GroupBy(i => {
+                            var first = string.Compare(i.DrugA, i.DrugB, StringComparison.OrdinalIgnoreCase) < 0 ? i.DrugA : i.DrugB;
+                            var second = string.Compare(i.DrugA, i.DrugB, StringComparison.OrdinalIgnoreCase) < 0 ? i.DrugB : i.DrugA;
+                            return (first.ToLower(), second.ToLower(), (i.Description ?? string.Empty).ToLower());
+                        })
+                        .Select(g => g.First())
+                        .ToList();
+                    if (rxNavInteractions.Count == 0)
+                    {
+                        interactionMessage = "No clinical drug-to-drug interactions detected between this and your current medications.";
+                    }
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            interactionMessage = "Failed to run NIH RxNav interaction check: " + ex.Message;
+        }
+        finally
+        {
+            isCheckingInteractions = false;
+            await InvokeAsync(StateHasChanged);
+        }
+    }
+
+    private sealed class RxNavCheckResult
+    {
+        public List<MediAlert.Services.InteractionEngine.UnifiedInteractionResult> Interactions { get; set; } = [];
+        public Dictionary<string, string> NameToCui { get; set; } = new();
     }
 
     private async Task SaveReport()
@@ -310,7 +585,27 @@
 
     private static string DisplayList(IEnumerable<string> values)
     {
-        var list = values.Where(value => !string.IsNullOrWhiteSpace(value)).Take(3).ToList();
+        var list = values.Where(value => !string.IsNullOrWhiteSpace(value))
+                         .Select(value => value.Trim())
+                         .Distinct(StringComparer.OrdinalIgnoreCase)
+                         .Take(5)
+                         .ToList();
         return list.Count == 0 ? "Not listed" : string.Join(", ", list);
+    }
+
+    private static string DisplayListLong(IEnumerable<string> values)
+    {
+        var list = values.Where(value => !string.IsNullOrWhiteSpace(value))
+                         .Select(value => value.Trim())
+                         .Distinct(StringComparer.OrdinalIgnoreCase)
+                         .ToList();
+        if (list.Count == 0) return "Not provided in the FDA labeling details.";
+        
+        var text = string.Join(" ", list);
+        if (text.Length > 300)
+        {
+            return text.Substring(0, 300) + "...";
+        }
+        return text;
     }
 }

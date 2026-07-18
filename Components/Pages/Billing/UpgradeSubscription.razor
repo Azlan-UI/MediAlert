@@ -92,7 +92,20 @@
             var response = await httpClient.PostAsJsonAsync("/api/v1/Billing/checkout", request);
             if (!response.IsSuccessStatusCode)
             {
-                errorMessage = "Could not start Stripe checkout. Please try again.";
+                // Surface the real error from the server so the root cause is visible
+                try
+                {
+                    var errBody = await response.Content.ReadFromJsonAsync<JsonElement>(
+                        new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+                    var msg = errBody.TryGetProperty("message", out var m) ? m.GetString() : null;
+                    errorMessage = string.IsNullOrWhiteSpace(msg)
+                        ? $"Checkout failed (HTTP {(int)response.StatusCode}). Please try again."
+                        : $"Checkout error: {msg}";
+                }
+                catch
+                {
+                    errorMessage = $"Checkout failed (HTTP {(int)response.StatusCode}). Please try again.";
+                }
                 return;
             }
 

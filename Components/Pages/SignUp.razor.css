@@ -7,6 +7,7 @@
     background: linear-gradient(135deg, #f0f4fd 0%, #e1e9fb 100%);
     font-family: 'Inter', -apple-system, sans-serif;
     padding: 2rem;
+    width: 100%;
 }
 
 .signup-panel {
@@ -15,7 +16,7 @@
     border-radius: 24px;
     box-shadow: 0 20px 40px rgba(0, 0, 0, 0.08), 0 1px 3px rgba(0, 0, 0, 0.05);
     width: 100%;
-    max-width: 500px;
+    max-width: 440px;
     padding: 3rem;
     position: relative;
     overflow: hidden;
@@ -142,4 +143,41 @@
 .signup-footer a:hover {
     color: #047857;
     text-decoration: underline;
+}
+
+/* ── Mobile ── */
+@media (max-width: 768px) {
+    .signup-shell {
+        padding: 1rem;
+        align-items: flex-start;
+        padding-top: 1.5rem;
+    }
+
+    .signup-panel {
+        padding: 1.75rem 1.25rem;
+        border-radius: 16px;
+    }
+
+    .signup-header {
+        margin-bottom: 1.5rem;
+    }
+
+    .signup-header h1 {
+        font-size: 1.75rem;
+    }
+
+    .field-group {
+        margin-bottom: 0.875rem;
+    }
+
+    .signup-button {
+        padding: 0.875rem;
+        font-size: 1rem;
+        margin-top: 1rem;
+    }
+
+    .signup-footer {
+        margin-top: 1.25rem;
+        padding-top: 1rem;
+    }
 }

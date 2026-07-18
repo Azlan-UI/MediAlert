@@ -350,11 +350,23 @@ namespace MediAlert.Migrations
                     b.Property<Guid>("DoctorId")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<int>("DurationMinutes")
+                        .HasColumnType("int");
+
+                    b.Property<bool>("IsDoctorStatusReminderSent")
+                        .HasColumnType("bit");
+
                     b.Property<bool>("IsFlagged")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("IsLinkOpened")
                         .HasColumnType("bit");
 
                     b.Property<Guid>("PatientId")
                         .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("ReminderStage")
+                        .HasColumnType("int");
 
                     b.Property<DateTime>("ScheduledDateTime")
                         .HasColumnType("datetime2");
@@ -370,8 +382,8 @@ namespace MediAlert.Migrations
                         .HasColumnType("nvarchar(50)");
 
                     b.Property<string>("ZoomMeetingUrl")
-                        .HasMaxLength(500)
-                        .HasColumnType("nvarchar(500)");
+                        .HasMaxLength(4000)
+                        .HasColumnType("nvarchar(4000)");
 
                     b.HasKey("ConsultationId");
 
@@ -536,6 +548,9 @@ namespace MediAlert.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("bit")
                         .HasDefaultValue(true);
+
+                    b.Property<DateTime?>("LastReminderSentAt")
+                        .HasColumnType("datetime2");
 
                     b.Property<Guid>("MedicationId")
                         .HasColumnType("uniqueidentifier");
@@ -768,6 +783,9 @@ namespace MediAlert.Migrations
                         .HasColumnType("datetime2")
                         .HasDefaultValueSql("GETUTCDATE()");
 
+                    b.Property<int>("CurrentStock")
+                        .HasColumnType("int");
+
                     b.Property<string>("DosageForm")
                         .IsRequired()
                         .HasMaxLength(50)
@@ -798,8 +816,8 @@ namespace MediAlert.Migrations
                         .HasColumnType("uniqueidentifier");
 
                     b.Property<string>("PharmacyName")
-                        .HasMaxLength(150)
-                        .HasColumnType("nvarchar(150)");
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
 
                     b.Property<string>("PrescribingPhysician")
                         .HasMaxLength(150)
@@ -977,6 +995,9 @@ namespace MediAlert.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("datetime2")
                         .HasDefaultValueSql("GETUTCDATE()");
+
+                    b.Property<DateTime?>("LastNotifiedAt")
+                        .HasColumnType("datetime2");
 
                     b.Property<Guid>("MedicationId")
                         .HasColumnType("uniqueidentifier");

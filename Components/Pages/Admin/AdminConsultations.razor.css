@@ -52,3 +52,20 @@ h1 { color: #0f172a; font-size: 2rem; margin: 0; }
 .btn-sm { padding: 0.4rem 0.8rem; border-radius: 4px; font-size: 0.875rem; cursor: pointer; border: none; color: white; margin-right: 0.5rem; }
 .btn-danger { background: #ef4444; }
 .btn-danger:hover { background: #dc2626; }
+
+/* ── Mobile ── */
+@media (max-width: 768px) {
+    .admin-page { padding: 0.75rem 0.5rem; align-items: flex-start; }
+    .admin-panel { padding: 1rem; border-radius: 8px; }
+    h1 { font-size: 1.4rem; }
+    .admin-header { margin-bottom: 1rem; }
+    .data-table {
+        display: block;
+        overflow-x: auto;
+        -webkit-overflow-scrolling: touch;
+        white-space: nowrap;
+    }
+    .data-table th, .data-table td { padding: 0.6rem 0.75rem; font-size: 0.82rem; }
+    .btn-sm { margin-right: 0.25rem; font-size: 0.78rem; padding: 0.35rem 0.6rem; }
+}
+

@@ -5,6 +5,7 @@ using MediAlert.Models;
 using MediAlert.Services.Caregiver.Interfaces;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using MediAlert.Services.Reports.Statistics;
 using ApplicationUser = MediAlert.Models.ApplicatioUser;
 
 namespace MediAlert.Services.Caregiver;
@@ -27,17 +28,20 @@ public sealed class CaregiverService : ICaregiverService
     private readonly UserManager<ApplicationUser> _userManager;
     private readonly ILogger<CaregiverService> _logger;
     private readonly MediAlert.Services.Notifications.INotificationService _notificationService;
+    private readonly IStatisticsEngine _statisticsEngine;
 
     public CaregiverService(
         ApplicationDbContext db,
         UserManager<ApplicationUser> userManager,
         ILogger<CaregiverService> logger,
-        MediAlert.Services.Notifications.INotificationService notificationService)
+        MediAlert.Services.Notifications.INotificationService notificationService,
+        IStatisticsEngine statisticsEngine)
     {
         _db = db;
         _userManager = userManager;
         _logger = logger;
         _notificationService = notificationService;
+        _statisticsEngine = statisticsEngine;
     }
 
     // ──────────────────────────────────────────────────────────────────────────
@@ -89,31 +93,39 @@ public sealed class CaregiverService : ICaregiverService
                 StatusCodes.Status404NotFound);
 
         // FR-14: Block duplicate requests
-        var existingLink = await _db.CaregiverPatientLinks
-            .AsNoTracking()
+        var link = await _db.CaregiverPatientLinks
             .FirstOrDefaultAsync(l =>
                 l.CaregiverId == caregiver.CaregiverId &&
-                l.PatientId == patient.PatientId &&
-                l.Status != LinkStatuses.Rejected &&
-                l.Status != LinkStatuses.Revoked,
+                l.PatientId == patient.PatientId,
                 cancellationToken);
 
-        if (existingLink is not null)
-            return CaregiverServiceResult<CaregiverPatientLinkResponse>.Failure(
-                CaregiverErrorCodes.LinkAlreadyExists,
-                "A link request to this caregiver is already pending or active.",
-                StatusCodes.Status409Conflict);
-
-        var link = new CaregiverPatientLink
+        if (link is not null)
         {
-            CaregiverPatientLinkId = Guid.NewGuid(),
-            CaregiverId            = caregiver.CaregiverId,
-            PatientId              = patient.PatientId,
-            Status                 = LinkStatuses.Pending,
-            CreatedAt              = DateTime.UtcNow
-        };
+            if (link.Status != LinkStatuses.Rejected && link.Status != LinkStatuses.Revoked)
+            {
+                return CaregiverServiceResult<CaregiverPatientLinkResponse>.Failure(
+                    CaregiverErrorCodes.LinkAlreadyExists,
+                    "A link request to this caregiver is already pending or active.",
+                    StatusCodes.Status409Conflict);
+            }
 
-        await _db.CaregiverPatientLinks.AddAsync(link, cancellationToken);
+            link.Status = LinkStatuses.Pending;
+            link.CreatedAt = DateTime.UtcNow;
+            link.ApprovedDate = null;
+            _db.CaregiverPatientLinks.Update(link);
+        }
+        else
+        {
+            link = new CaregiverPatientLink
+            {
+                CaregiverPatientLinkId = Guid.NewGuid(),
+                CaregiverId            = caregiver.CaregiverId,
+                PatientId              = patient.PatientId,
+                Status                 = LinkStatuses.Pending,
+                CreatedAt              = DateTime.UtcNow
+            };
+            await _db.CaregiverPatientLinks.AddAsync(link, cancellationToken);
+        }
 
         try
         {
@@ -150,6 +162,7 @@ public sealed class CaregiverService : ICaregiverService
                 PatientId             = link.PatientId,
                 PatientFullName       = patient.User?.FullName ?? string.Empty,
                 CaregiverFullName     = caregiver.User?.FullName ?? string.Empty,
+                CaregiverEmail        = caregiver.User?.Email ?? string.Empty,
                 PermissionLevel       = "ReadOnly",
                 Status                = link.Status,
                 RelationshipToPatient = null,
@@ -471,7 +484,7 @@ public sealed class CaregiverService : ICaregiverService
 
         // --- Missed-dose alerts (last windowDays) ---
         var missedAlerts = logs
-            .Where(l => l.Status == IntakeStatuses.Missed &&
+            .Where(l => (l.Status == IntakeStatuses.Missed || l.Status == IntakeStatuses.Skipped) &&
                         l.DoseSchedule?.Medication is not null)
             .OrderByDescending(l => l.ScheduledDate)
             .ThenByDescending(l => l.ScheduledTime)
@@ -489,15 +502,15 @@ public sealed class CaregiverService : ICaregiverService
             })
             .ToList();
 
-        // --- Upcoming 5 scheduled doses ---
-        var upcomingDoses = await BuildUpcomingDosesAsync(patientId, today, cancellationToken);
+        // --- Today's scheduled doses ---
+        var todayScheduledDoses = await BuildTodayScheduledDosesAsync(patientId, today, cancellationToken);
 
         // --- Upcoming consultations ---
         var upcomingAppointments = await _db.Consultations
             .Include(c => c.Doctor)
                 .ThenInclude(d => d.User)
             .AsNoTracking()
-            .Where(c => c.PatientId == patientId && c.Status == "Scheduled" && c.ScheduledDateTime >= DateTime.UtcNow)
+            .Where(c => c.PatientId == patientId && c.Status == "Scheduled" && c.ScheduledDateTime.AddMinutes(5) >= DateTime.Now)
             .OrderBy(c => c.ScheduledDateTime)
             .Take(5)
             .Select(c => new CaregiverAppointmentResponse
@@ -520,7 +533,7 @@ public sealed class CaregiverService : ICaregiverService
             PatientPhoneNumber = patient.PhoneNumber,
             ComplianceOverview = overview,
             MissedDoseAlerts   = missedAlerts,
-            UpcomingDoses      = upcomingDoses,
+            TodayScheduledDoses = todayScheduledDoses,
             UpcomingAppointments = upcomingAppointments
         };
 
@@ -532,7 +545,7 @@ public sealed class CaregiverService : ICaregiverService
     // Private helpers
     // ──────────────────────────────────────────────────────────────────────────
 
-    private static CaregiverComplianceOverviewResponse BuildComplianceOverview(
+    private CaregiverComplianceOverviewResponse BuildComplianceOverview(
         Patient patient,
         IReadOnlyList<Medication> medications,
         IReadOnlyList<IntakeLog> logs,
@@ -540,57 +553,36 @@ public sealed class CaregiverService : ICaregiverService
         DateOnly endDate,
         int windowDays)
     {
-        // Build expected-dose count per medication
-        var logsByMed = logs
-            .Where(l => l.DoseSchedule?.Medication is not null)
-            .GroupBy(l => l.DoseSchedule.Medication.MedicationId)
-            .ToDictionary(g => g.Key, g => g.ToList());
+        var complianceResult = _statisticsEngine.CalculateCompliance(patient.PatientId, startDate, endDate, logs.ToList(), medications.ToList());
 
-        var rows = new List<CaregiverMedicationComplianceRowResponse>();
-        int totalScheduled = 0;
-        int totalTaken     = 0;
-        int totalMissed    = 0;
+        var rows = complianceResult.MedicationSummaries.Select(m => new CaregiverMedicationComplianceRowResponse
+        {
+            MedicationId          = m.MedicationId,
+            DrugName              = m.DrugName,
+            CompliancePercentage  = m.CompliancePercentage,
+            TakenDoses            = m.TakenDoses,
+            MissedDoses           = m.MissedDoses,
+            DelayedDoses          = m.DelayedDoses,
+        }).ToList();
 
+        int totalScheduledNextDays = 0;
+        var nextStartDate = endDate.AddDays(1);
+        var nextEndDate = endDate.AddDays(windowDays);
         foreach (var med in medications)
         {
-            var medStart = med.StartDate > startDate ? med.StartDate : startDate;
-            var medEnd   = med.EndDate.HasValue && med.EndDate.Value < endDate
-                           ? med.EndDate.Value : endDate;
+            var medStart = med.StartDate > nextStartDate ? med.StartDate : nextStartDate;
+            var medEnd   = med.EndDate.HasValue && med.EndDate.Value < nextEndDate
+                           ? med.EndDate.Value : nextEndDate;
 
-            int scheduled = 0;
             foreach (var schedule in med.DoseSchedules.Where(s => s.IsActive))
             {
                 for (var d = medStart; d <= medEnd; d = d.AddDays(1))
                 {
                     if (schedule.DayOfWeek is null || schedule.DayOfWeek == (int)d.DayOfWeek)
-                        scheduled++;
+                        totalScheduledNextDays++;
                 }
             }
-
-            var medLogs   = logsByMed.TryGetValue(med.MedicationId, out var ml) ? ml : [];
-            int taken     = medLogs.Count(l => l.Status is IntakeStatuses.Taken or IntakeStatuses.Delayed);
-            int missed    = scheduled - taken;
-            int delayed   = medLogs.Count(l => l.Status == IntakeStatuses.Delayed);
-            decimal pct   = scheduled > 0 ? Math.Round((decimal)taken / scheduled * 100, 2) : 0;
-
-            rows.Add(new CaregiverMedicationComplianceRowResponse
-            {
-                MedicationId          = med.MedicationId,
-                DrugName              = med.DrugName,
-                CompliancePercentage  = pct,
-                TakenDoses            = taken,
-                MissedDoses           = Math.Max(0, missed),
-                DelayedDoses          = delayed,
-            });
-
-            totalScheduled += scheduled;
-            totalTaken     += taken;
-            totalMissed    += Math.Max(0, missed);
         }
-
-        decimal overallPct = totalScheduled > 0
-            ? Math.Round((decimal)totalTaken / totalScheduled * 100, 2)
-            : 0m;
 
         return new CaregiverComplianceOverviewResponse
         {
@@ -599,50 +591,50 @@ public sealed class CaregiverService : ICaregiverService
             Days                       = windowDays,
             PeriodStartDate            = startDate,
             PeriodEndDate              = endDate,
-            OverallCompliancePercentage = overallPct,
+            OverallCompliancePercentage = complianceResult.OverallCompliancePercentage,
             ComplianceStreakDays       = patient.ComplianceStreakDays,
-            MissedDoseCount            = totalMissed,
+            MissedDoseCount            = complianceResult.MissedDoses + complianceResult.SkippedDoses,
+            TotalScheduledTillPresent  = complianceResult.TotalScheduledDosesToDate,
+            TotalScheduledNextDays     = totalScheduledNextDays,
             MedicationRows             = rows,
+            UnmarkedDoses              = complianceResult.UnmarkedDoses
         };
     }
 
-    private async Task<List<CaregiverUpcomingDoseResponse>> BuildUpcomingDosesAsync(
+    private async Task<List<CaregiverTodayScheduledDoseResponse>> BuildTodayScheduledDosesAsync(
         Guid patientId,
         DateOnly today,
         CancellationToken cancellationToken)
     {
-        var lookahead = today.AddDays(7);
-
         var activeMedications = await _db.Medications
             .Include(m => m.DoseSchedules)
             .AsNoTracking()
             .Where(m =>
                 m.PatientId == patientId &&
                 m.IsActive  &&
-                m.StartDate <= lookahead &&
+                m.StartDate <= today &&
                 (m.EndDate == null || m.EndDate >= today))
             .ToListAsync(cancellationToken);
 
-        // Get already-logged intakes for lookahead window
+        // Get already-logged intakes for today
         var existingLogs = await _db.IntakeLogs
             .AsNoTracking()
             .Where(l =>
                 l.PatientId     == patientId &&
-                l.ScheduledDate >= today     &&
-                l.ScheduledDate <= lookahead)
+                l.ScheduledDate == today)
             .ToListAsync(cancellationToken);
 
         var logLookup = existingLogs
             .GroupBy(l => new { l.DoseScheduleId, l.ScheduledDate })
             .ToDictionary(g => g.Key, g => g.First().Status);
 
-        var upcoming = new List<CaregiverUpcomingDoseResponse>();
+        var todayDoses = new List<CaregiverTodayScheduledDoseResponse>();
  
         foreach (var med in activeMedications)
         {
             var medStart = med.StartDate > today ? med.StartDate : today;
-            var medEnd   = med.EndDate.HasValue && med.EndDate.Value < lookahead
-                           ? med.EndDate.Value : lookahead;
+            var medEnd   = med.EndDate.HasValue && med.EndDate.Value < today
+                           ? med.EndDate.Value : today;
  
             foreach (var schedule in med.DoseSchedules.Where(s => s.IsActive))
             {
@@ -654,7 +646,7 @@ public sealed class CaregiverService : ICaregiverService
                     var key = new { DoseScheduleId = schedule.DoseScheduleId, ScheduledDate = d };
                     logLookup.TryGetValue(key, out var status);
  
-                    upcoming.Add(new CaregiverUpcomingDoseResponse
+                    todayDoses.Add(new CaregiverTodayScheduledDoseResponse
                     {
                         DoseScheduleId = schedule.DoseScheduleId,
                         MedicationId   = med.MedicationId,
@@ -668,10 +660,9 @@ public sealed class CaregiverService : ICaregiverService
             }
         }
  
-        return upcoming
+        return todayDoses
             .OrderBy(u => u.ScheduledDate)
             .ThenBy(u => u.ScheduledTime)
-            .Take(UpcomingDoseCount)
             .ToList();
     }
 
@@ -706,6 +697,7 @@ public sealed class CaregiverService : ICaregiverService
             PatientId             = link.PatientId,
             PatientFullName       = link.Patient?.User?.FullName ?? string.Empty,
             CaregiverFullName     = link.Caregiver?.User?.FullName ?? string.Empty,
+            CaregiverEmail        = link.Caregiver?.User?.Email ?? string.Empty,
             PermissionLevel       = "ReadOnly", // FR-16: caregivers are always read-only
             Status                = link.Status,
             RelationshipToPatient = null,

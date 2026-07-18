@@ -144,6 +144,10 @@
     private bool isLoading = true;
     private DoctorResponse? doctor;
     
+    // Client-side "now" fetched via JS to handle timezone differences
+    // between the UTC server and the user's local timezone (e.g. PKT+5).
+    private DateTime _clientNow = DateTime.UtcNow;
+
     // Booking Form
     private DateTime _bookingDate = DateTime.Today.AddDays(1);
     private DateTime bookingDate
@@ -171,9 +175,16 @@
     private List<TimeOnly> availableTimeSlots = new();
     private List<DateTime> bookedSlots = new();
 
-    protected override async Task OnInitializedAsync()
+    protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        await LoadDoctorProfileAsync();
+        if (firstRender)
+        {
+            // Use our TimeUtils to get the local PKT time for accurate slot availability matching
+            _clientNow = MediAlert.Utils.TimeUtils.GetLocalNow();
+
+            await LoadDoctorProfileAsync();
+            StateHasChanged();
+        }
     }
 
     private async Task LoadDoctorProfileAsync()
@@ -260,18 +271,50 @@
         }
         
         var dow = bookingDate.DayOfWeek;
-        var dayAvailabilities = availabilities.Where(a => a.DayOfWeek == (int)dow).ToList();
+        // Match recurring availabilities by day-of-week OR specific-date availabilities
+        var dayAvailabilities = availabilities
+            .Where(a => (!a.IsRecurring && a.SpecificDate?.Date == bookingDate.Date) ||
+                        (a.IsRecurring && a.DayOfWeek == (int)dow))
+            .ToList();
         
+        // Use the client-fetched "now" so that a UTC server correctly filters
+        // slots that are already in the past in the user's local timezone.
+        // We strip the DateTimeKind to Unspecified so it just compares raw Ticks
+        var nowForComparison = new DateTime(_clientNow.Ticks, DateTimeKind.Unspecified);
+
         foreach (var av in dayAvailabilities)
         {
             var start = av.StartTime;
             while (start.Add(TimeSpan.FromMinutes(bookingDuration)) <= av.EndTime)
             {
-                var slotDateTime = bookingDate.Date + start.ToTimeSpan();
+                // Construct slot as a plain datetime matching the same scale as _clientNow
+                var slotDateTime = new DateTime(
+                    bookingDate.Year, bookingDate.Month, bookingDate.Day,
+                    start.Hour, start.Minute, start.Second,
+                    DateTimeKind.Unspecified);
                 
-                if (!bookedSlots.Any(b => Math.Abs((b - slotDateTime).TotalMinutes) < 1))
+                // Only show slots that are strictly in the future relative to client time
+                if (slotDateTime > nowForComparison)
                 {
-                    availableTimeSlots.Add(start);
+                    bool isSlotFree = true;
+                    if (bookedSlots != null)
+                    {
+                        int slotsRequired = (int)Math.Ceiling(bookingDuration / 30.0);
+                        for (int i = 0; i < slotsRequired; i++)
+                        {
+                            var checkTime = slotDateTime.AddMinutes(i * 30);
+                            if (bookedSlots.Any(b => Math.Abs((b.ToLocalTime() - checkTime).TotalMinutes) < 1))
+                            {
+                                isSlotFree = false;
+                                break;
+                            }
+                        }
+                    }
+
+                    if (isSlotFree)
+                    {
+                        availableTimeSlots.Add(start);
+                    }
                 }
                 start = start.Add(TimeSpan.FromMinutes(bookingDuration));
             }
@@ -288,6 +331,19 @@
             return;
         }
 
+        var scheduled = new DateTime(
+            bookingDate.Year, bookingDate.Month, bookingDate.Day,
+            0, 0, 0, DateTimeKind.Unspecified) + TimeSpan.Parse(bookingTime);
+
+        // Double-check against client time as a safety net
+        if (scheduled <= _clientNow)
+        {
+            statusMessage = "Cannot book an appointment in the past. Please select a future time slot.";
+            isSuccess = false;
+            await UpdateAvailableSlotsAsync(); // Refresh slots to remove expired ones
+            return;
+        }
+
         isBooking = true;
         statusMessage = null;
         StateHasChanged();
@@ -299,7 +355,6 @@
             httpClient.BaseAddress = new Uri(Navigation.BaseUri);
             httpClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
 
-            var scheduled = bookingDate.Date + TimeSpan.Parse(bookingTime);
             var bookingRequest = new
             {
                 DoctorId = DoctorId,

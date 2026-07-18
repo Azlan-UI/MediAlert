@@ -147,7 +147,7 @@
                                 <td>
                                     @if (!string.IsNullOrEmpty(appt.Location) && appt.Location.StartsWith("http", StringComparison.OrdinalIgnoreCase))
                                     {
-                                        <a href="@appt.Location" target="_blank" class="btn btn-sm btn-outline-primary">Join Video</a>
+                                        <a href="/consultations/@appt.AppointmentId/video" class="btn btn-sm btn-outline-primary">Join Video</a>
                                     }
                                     else
                                     {
@@ -188,6 +188,10 @@
     private DateTime? selectedDate;
     private List<TimeSpan> availableSlotsForSelectedDate = new();
     
+    // Client's local "now" fetched via JS to correctly filter past time slots
+    // when the server runs in UTC but users are in a different timezone (e.g. PKT+5).
+    private DateTime _clientNow = DateTime.UtcNow;
+
     private string? token;
     private string? statusMessage;
     private bool hasError;
@@ -200,6 +204,17 @@
     {
         if (firstRender)
         {
+            // Fetch client's local time to correctly filter past slots (server may be UTC)
+            try
+            {
+                var clientNowMs = await JS.InvokeAsync<long>("eval", "Date.now()");
+                _clientNow = DateTimeOffset.FromUnixTimeMilliseconds(clientNowMs).LocalDateTime;
+            }
+            catch
+            {
+                _clientNow = DateTime.UtcNow;
+            }
+
             token = await JS.InvokeAsync<string?>("localStorage.getItem", "medialert_token");
             await LoadAppointmentsAsync();
             await LoadDoctorsAsync();
@@ -340,11 +355,29 @@
             var current = start;
             while (current.Add(TimeSpan.FromMinutes(requestModel.DurationMinutes)) <= end)
             {
-                var slotDateTimeUtc = new DateTime(date.Year, date.Month, date.Day, current.Hours, current.Minutes, current.Seconds, DateTimeKind.Utc);
+                var slotDateTimeLocal = new DateTime(date.Year, date.Month, date.Day,
+                    current.Hours, current.Minutes, current.Seconds, DateTimeKind.Unspecified);
                 
-                if (currentDoctorBookedSlots == null || !currentDoctorBookedSlots.Any(b => b == slotDateTimeUtc))
+                // Use client-fetched "now" so past slots in user's timezone are correctly excluded
+                // even when the server runs in UTC
+                if (slotDateTimeLocal > _clientNow)
                 {
-                    if (slotDateTimeUtc > DateTime.UtcNow)
+                    bool isSlotFree = true;
+                    if (currentDoctorBookedSlots != null)
+                    {
+                        int slotsRequired = (int)Math.Ceiling(requestModel.DurationMinutes / 30.0);
+                        for (int i = 0; i < slotsRequired; i++)
+                        {
+                            var checkTime = slotDateTimeLocal.AddMinutes(i * 30);
+                            if (currentDoctorBookedSlots.Any(b => b.ToLocalTime().TimeOfDay == checkTime.TimeOfDay && b.Date == checkTime.Date))
+                            {
+                                isSlotFree = false;
+                                break;
+                            }
+                        }
+                    }
+
+                    if (isSlotFree)
                     {
                         availableSlotsForSelectedDate.Add(current);
                     }
@@ -362,7 +395,7 @@
         if (selectedDate.HasValue)
         {
             var date = selectedDate.Value.Date;
-            requestModel.ScheduledDateTime = new DateTime(date.Year, date.Month, date.Day, slot.Hours, slot.Minutes, slot.Seconds, DateTimeKind.Utc);
+            requestModel.ScheduledDateTime = new DateTime(date.Year, date.Month, date.Day, slot.Hours, slot.Minutes, slot.Seconds, DateTimeKind.Local);
         }
     }
 

@@ -1,0 +1,14 @@
+{
+	"folders": [
+		{
+			"path": "."
+		},
+		{
+			"path": "../published"
+		},
+		{
+			"path": "../TestStripe"
+		}
+	],
+	"settings": {}
+}

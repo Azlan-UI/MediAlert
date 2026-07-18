@@ -41,74 +41,93 @@
             <button class="tab @(activeTab == "past" ? "active" : "")" @onclick='() => activeTab = "past"'>Past</button>
         </div>
 
-        <div class="row g-4 mt-2">
-            @foreach (var appt in filteredAppointments)
-            {
-                <div class="col-md-6 col-lg-4">
-                    <div class="card border-0 shadow-sm rounded-4 h-100">
-                        <div class="card-body p-4 position-relative">
-                            <span class="badge @(appt.Status.Equals("Scheduled", StringComparison.OrdinalIgnoreCase) ? "bg-primary" : "bg-secondary") position-absolute top-0 end-0 m-3 rounded-pill">@appt.Status</span>
-                            
-                            <div class="d-flex align-items-center mb-3">
-                                <div class="bg-light rounded p-3 text-center me-3" style="min-width: 65px;">
-                                    <div class="fw-bold fs-4 text-primary">@appt.ScheduledDateTime.ToLocalTime().ToString("dd")</div>
-                                    <div class="text-uppercase small text-muted fw-semibold">@appt.ScheduledDateTime.ToLocalTime().ToString("MMM")</div>
-                                </div>
-                                <div>
-                                    <h5 class="fw-bold text-dark mb-1">@appt.AppointmentType</h5>
-                                    <p class="small text-muted mb-0"><i class="bi bi-clock me-1"></i>@appt.ScheduledDateTime.ToLocalTime().ToString("hh:mm tt")</p>
-                                </div>
-                            </div>
-                            
-                            @if (!string.IsNullOrWhiteSpace(appt.Location))
+        <div class="card border-0 shadow-sm mt-3">
+            <div class="card-body p-0">
+                <div class="table-responsive">
+                    <table class="table table-hover align-middle mb-0">
+                        <thead class="table-light">
+                            <tr>
+                                <th class="px-4 py-3">Doctor</th>
+                                <th class="py-3">Date & Time</th>
+                                <th class="py-3">Type</th>
+                                <th class="py-3">Status</th>
+                                <th class="py-3">Link</th>
+                                <th class="py-3">Cancel</th>
+                                <th class="py-3">Action</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @if (!filteredAppointments.Any())
                             {
-                                <div class="small text-muted mb-4 p-2 bg-light rounded">
-                                    <i class="bi bi-geo-alt me-1"></i> @appt.Location
-                                </div>
+                                <tr>
+                                    <td colspan="7" class="text-center py-4 text-muted">No @activeTab appointments found.</td>
+                                </tr>
                             }
                             else
                             {
-                                <div class="mb-4"></div>
+                                @foreach (var appt in filteredAppointments)
+                                {
+                                    <tr>
+                                        <td class="px-4 py-3 fw-medium text-nowrap">Dr. @appt.DoctorFullName</td>
+                                        <td class="py-3 text-nowrap">@appt.ScheduledDateTime.ToString("MMM dd, yyyy h:mm tt")</td>
+                                        <td class="py-3 text-nowrap">
+                                            <span class="badge bg-secondary">@appt.AppointmentType</span>
+                                        </td>
+                                        <td class="py-3 text-nowrap">
+                                            <span class="badge @(appt.Status == "Completed" ? "bg-success" : appt.Status == "Missed" ? "bg-danger" : appt.Status == "Cancelled" ? "bg-secondary" : "bg-primary")">
+                                                @appt.Status
+                                            </span>
+                                        </td>
+                                        <td class="py-3 text-nowrap">
+                                            @if (!string.IsNullOrWhiteSpace(appt.Location) && appt.Location.StartsWith("http", StringComparison.OrdinalIgnoreCase))
+                                            {
+                                                var startTime = appt.ScheduledDateTime.Kind == DateTimeKind.Utc ? appt.ScheduledDateTime.ToLocalTime() : DateTime.SpecifyKind(appt.ScheduledDateTime, DateTimeKind.Local);
+                                                var isExpired = MediAlert.Utils.TimeUtils.GetLocalNow() > startTime.AddMinutes(appt.DurationMinutes + 60);
+                                                
+                                                @if (isExpired)
+                                                {
+                                                    <span class="text-muted small"><i class="bi bi-exclamation-circle me-1"></i>Link Expired</span>
+                                                }
+                                                else
+                                                {
+                                                    @if (hasPremiumAccess)
+                                                    {
+                                                        <a class="text-primary text-decoration-none fw-semibold" href="/consultations/@appt.AppointmentId/video">Join Video</a>
+                                                    }
+                                                    else
+                                                    {
+                                                        <a class="text-warning text-decoration-none fw-semibold" href="/billing/upgrade"><i class="bi bi-lock-fill me-1"></i> Join Video</a>
+                                                    }
+                                                }
+                                            }
+                                            else
+                                            {
+                                                <span class="text-muted small">In-Person</span>
+                                            }
+                                        </td>
+                                        <td class="py-3 text-nowrap">
+                                            @if (appt.Status.Equals("Scheduled", StringComparison.OrdinalIgnoreCase) || appt.Status.Equals("Rescheduled", StringComparison.OrdinalIgnoreCase))
+                                            {
+                                                <button class="btn btn-link text-danger p-0 fw-semibold text-decoration-none" @onclick="() => CancelAppointmentAsync(appt.AppointmentId)"
+                                                        disabled="@(cancellingId == appt.AppointmentId)">
+                                                    @(cancellingId == appt.AppointmentId ? "Cancelling…" : "Cancel")
+                                                </button>
+                                            }
+                                            else
+                                            {
+                                                <span class="text-muted small">In-Person</span>
+                                            }
+                                        </td>
+                                        <td class="py-3 text-nowrap">
+                                            <button class="btn btn-link text-secondary p-0 fw-semibold text-decoration-none" @onclick="() => ViewDetails(appt.AppointmentId)">View Details</button>
+                                        </td>
+                                    </tr>
+                                }
                             }
-
-                            <div class="d-grid gap-2 mt-auto">
-                                @if (appt.Status.Equals("Scheduled", StringComparison.OrdinalIgnoreCase))
-                                {
-                                    @if (!string.IsNullOrWhiteSpace(appt.Location))
-                                    {
-                                        @if (hasPremiumAccess)
-                                        {
-                                            <a class="btn btn-primary rounded-pill" href="@appt.Location" target="_blank"><i class="bi bi-camera-video me-1"></i> Join Call</a>
-                                        }
-                                        else
-                                        {
-                                            <a class="btn btn-warning rounded-pill" href="/billing/upgrade"><i class="bi bi-lock-fill me-1"></i> Join Call (Premium)</a>
-                                        }
-                                    }
-                                    <div class="d-flex gap-2 mt-2">
-                                        <button class="btn btn-outline-danger rounded-pill w-50" @onclick="() => CancelAppointmentAsync(appt.AppointmentId)"
-                                                disabled="@(cancellingId == appt.AppointmentId)">
-                                            @(cancellingId == appt.AppointmentId ? "Cancelling…" : "Cancel")
-                                        </button>
-                                        <button class="btn btn-outline-secondary rounded-pill w-50" @onclick="() => ViewDetails(appt.AppointmentId)">Details</button>
-                                    </div>
-                                }
-                                else
-                                {
-                                    <button class="btn btn-outline-secondary rounded-pill w-100" @onclick="() => ViewDetails(appt.AppointmentId)">View Details</button>
-                                }
-                            </div>
-                        </div>
-                    </div>
+                        </tbody>
+                    </table>
                 </div>
-            }
-            @if (!filteredAppointments.Any())
-            {
-                <div class="col-12 text-center py-5">
-                    <i class="bi bi-calendar-x text-muted display-4 opacity-25"></i>
-                    <p class="text-muted mt-3">No @activeTab appointments found.</p>
-                </div>
-            }
+            </div>
         </div>
     }
 </section>
@@ -125,8 +144,8 @@
 
     private IEnumerable<AppointmentSummaryResponse> filteredAppointments =>
         activeTab == "upcoming"
-            ? appointments?.Where(a => a.ScheduledDateTime >= DateTime.Now || a.Status.Equals("Scheduled", StringComparison.OrdinalIgnoreCase)) ?? []
-            : appointments?.Where(a => a.ScheduledDateTime < DateTime.Now && !a.Status.Equals("Scheduled", StringComparison.OrdinalIgnoreCase)) ?? [];
+            ? appointments?.Where(a => (a.ScheduledDateTime.Kind == DateTimeKind.Utc ? a.ScheduledDateTime.ToLocalTime() : DateTime.SpecifyKind(a.ScheduledDateTime, DateTimeKind.Local)).AddMinutes(a.DurationMinutes) >= MediAlert.Utils.TimeUtils.GetLocalNow()) ?? []
+            : appointments?.Where(a => (a.ScheduledDateTime.Kind == DateTimeKind.Utc ? a.ScheduledDateTime.ToLocalTime() : DateTime.SpecifyKind(a.ScheduledDateTime, DateTimeKind.Local)).AddMinutes(a.DurationMinutes) < MediAlert.Utils.TimeUtils.GetLocalNow()) ?? [];
 
     private bool hasPremiumAccess;
 
@@ -209,8 +228,15 @@
             }
             else
             {
-                var error = await response.Content.ReadFromJsonAsync<AppointmentsErrorResponse>(JsonOptions);
-                errorMessage = error?.Message ?? $"Cancel failed ({(int)response.StatusCode}).";
+                try
+                {
+                    var error = await response.Content.ReadFromJsonAsync<AppointmentsErrorResponse>(JsonOptions);
+                    errorMessage = error?.Message ?? $"Cancel failed ({(int)response.StatusCode}).";
+                }
+                catch
+                {
+                    errorMessage = $"Failed to cancel appointment. Server returned {(int)response.StatusCode}.";
+                }
             }
         }
         catch (Exception ex)

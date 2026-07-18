@@ -67,13 +67,23 @@
 
             <div class="field-group">
                 <label for="password">Password</label>
-                <InputText id="password" type="password" class="form-control" @bind-Value="registerModel.Password" autocomplete="new-password" />
+                <div class="input-group">
+                    <InputText id="password" type="@(showPassword ? "text" : "password")" class="form-control" @bind-Value="registerModel.Password" autocomplete="new-password" />
+                    <button class="btn btn-outline-secondary" type="button" @onclick="() => showPassword = !showPassword">
+                        <i class="@(showPassword ? "bi bi-eye-slash" : "bi bi-eye")"></i>
+                    </button>
+                </div>
                 <ValidationMessage For="() => registerModel.Password" />
             </div>
 
             <div class="field-group">
                 <label for="confirm-password">Confirm Password</label>
-                <InputText id="confirm-password" type="password" class="form-control" @bind-Value="registerModel.ConfirmPassword" autocomplete="new-password" />
+                <div class="input-group">
+                    <InputText id="confirm-password" type="@(showConfirmPassword ? "text" : "password")" class="form-control" @bind-Value="registerModel.ConfirmPassword" autocomplete="new-password" />
+                    <button class="btn btn-outline-secondary" type="button" @onclick="() => showConfirmPassword = !showConfirmPassword">
+                        <i class="@(showConfirmPassword ? "bi bi-eye-slash" : "bi bi-eye")"></i>
+                    </button>
+                </div>
                 <ValidationMessage For="() => registerModel.ConfirmPassword" />
             </div>
 
@@ -98,6 +108,8 @@
 
     private bool isSubmitting;
     private string? errorMessage;
+    private bool showPassword;
+    private bool showConfirmPassword;
 
     private async Task HandleRegisterAsync()
     {

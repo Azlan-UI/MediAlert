@@ -180,7 +180,7 @@ public class ApplicationDbContext : IdentityDbContext<ApplicatioUser>
                 .HasMaxLength(150);
 
             entity.Property(m => m.PharmacyName)
-                .HasMaxLength(150);
+                .HasMaxLength(2000);
 
             entity.Property(m => m.IsActive)
                 .IsRequired()
@@ -403,7 +403,7 @@ public class ApplicationDbContext : IdentityDbContext<ApplicatioUser>
             entity.HasKey(c => c.ConsultationId);
             entity.Property(c => c.Type).IsRequired().HasMaxLength(50);
             entity.Property(c => c.Status).IsRequired().HasMaxLength(20);
-            entity.Property(c => c.ZoomMeetingUrl).HasMaxLength(500);
+            entity.Property(c => c.ZoomMeetingUrl).HasMaxLength(4000);
             entity.Property(c => c.CreatedAt).IsRequired().HasDefaultValueSql("GETUTCDATE()");
             
             entity.HasIndex(c => new { c.DoctorId, c.ScheduledDateTime }).HasDatabaseName("IX_Consultations_Doctor_ScheduledTime");

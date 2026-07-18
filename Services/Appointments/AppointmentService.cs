@@ -48,13 +48,13 @@ public sealed class AppointmentService : IAppointmentService
 
     public async Task<AppointmentServiceResult<AppointmentResponse>> BookAppointmentAsync(Guid patientId, CreateAppointmentRequest request, CancellationToken cancellationToken = default)
     {
-        request.ScheduledDateTime = request.ScheduledDateTime.ToUniversalTime();
+        request.ScheduledDateTime = request.ScheduledDateTime.Kind == DateTimeKind.Utc ? request.ScheduledDateTime.ToLocalTime() : request.ScheduledDateTime;
 
         var patient = await _db.Patients.Include(p => p.User).FirstOrDefaultAsync(p => p.PatientId == patientId || p.UserId == patientId.ToString(), cancellationToken);
         if (patient == null) return AppointmentServiceResult<AppointmentResponse>.Failure("PatientNotFound", "Patient profile not found.", StatusCodes.Status404NotFound);
 
         // Future date validation
-        if (request.ScheduledDateTime <= DateTime.UtcNow)
+        if (request.ScheduledDateTime <= DateTime.Now)
         {
             return AppointmentServiceResult<AppointmentResponse>.Failure("InvalidDateTime", "Appointment time must be in the future.", StatusCodes.Status400BadRequest);
         }
@@ -79,32 +79,62 @@ public sealed class AppointmentService : IAppointmentService
             return AppointmentServiceResult<AppointmentResponse>.Failure("DoctorNotVerified", "This doctor is not verified and cannot accept appointments.", StatusCodes.Status400BadRequest);
         }
 
-        // Slot conflict prevention
-        var conflict = await _db.Consultations.AnyAsync(c => 
-            c.DoctorId == doctor.DoctorId && 
-            c.Status != "Cancelled" && 
-            c.ScheduledDateTime == request.ScheduledDateTime, 
-            cancellationToken);
+        // Duration-aware slot conflict prevention
+        // Rule: each booking blocks ceil(duration/30) * 30 minutes
+        // e.g. 15 min → 1 slot (30 min), 30 min → 1 slot (30 min), 60 min → 2 slots (60 min)
+        const int slotUnit = 30;
+        var newDuration = request.DurationMinutes > 0 ? request.DurationMinutes : slotUnit;
+        var newBlockedEnd = request.ScheduledDateTime.AddMinutes(Math.Ceiling((double)newDuration / slotUnit) * slotUnit);
+
+        var existingOnDay = await _db.Consultations
+            .Where(c => c.DoctorId == doctor.DoctorId &&
+                        c.Status != "Cancelled" &&
+                        c.ScheduledDateTime.Date == request.ScheduledDateTime.Date)
+            .Select(c => new { c.ScheduledDateTime, c.DurationMinutes })
+            .ToListAsync(cancellationToken);
+
+        var conflict = existingOnDay.Any(c =>
+        {
+            var existingBlockedEnd = c.ScheduledDateTime.AddMinutes(Math.Ceiling((double)c.DurationMinutes / slotUnit) * slotUnit);
+            return c.ScheduledDateTime < newBlockedEnd && existingBlockedEnd > request.ScheduledDateTime;
+        });
         if (conflict)
         {
-            return AppointmentServiceResult<AppointmentResponse>.Failure("SlotConflict", "This time slot is already booked.", StatusCodes.Status400BadRequest);
+            return AppointmentServiceResult<AppointmentResponse>.Failure("SlotConflict", "This time slot is already booked or overlaps with an existing appointment.", StatusCodes.Status400BadRequest);
         }
+
 
         var appointment = new Consultation
         {
             ConsultationId = Guid.NewGuid(),
             PatientId = patient.PatientId,
             DoctorId = doctor.DoctorId,
-            ScheduledDateTime = request.ScheduledDateTime,
             Type = request.AppointmentType,
+            ScheduledDateTime = request.ScheduledDateTime,
+            DurationMinutes = request.DurationMinutes,
             Status = AppointmentStatuses.Scheduled,
             CreatedAt = DateTime.UtcNow
         };
 
+        var hostUrl = string.Empty;
+        var participantUrl = string.Empty;
+
         if (request.AppointmentType.Contains("Video", StringComparison.OrdinalIgnoreCase))
         {
-            var zoomResult = await _zoomService.CreateMeetingAsync($"Video Consultation with Dr. {doctor.UserId}", request.ScheduledDateTime, 30, cancellationToken);
+            var zoomResult = await _zoomService.CreateMeetingAsync($"Video Consultation with Dr. {doctor.User?.FullName ?? doctor.UserId}", request.ScheduledDateTime, 30, cancellationToken);
             appointment.ZoomMeetingUrl = zoomResult.JoinUrl;
+
+            if (!string.IsNullOrEmpty(zoomResult.JoinUrl) && zoomResult.JoinUrl.Contains("|"))
+            {
+                var parts = zoomResult.JoinUrl.Split('|');
+                hostUrl = parts[0];
+                participantUrl = parts[1];
+            }
+            else
+            {
+                hostUrl = zoomResult.JoinUrl;
+                participantUrl = zoomResult.JoinUrl;
+            }
         }
         // Link patient and doctor if not already linked
         var linkExists = await _db.PatientDoctorLinks.AnyAsync(l => l.PatientId == patient.PatientId && l.DoctorId == doctor.DoctorId, cancellationToken);
@@ -121,29 +151,48 @@ public sealed class AppointmentService : IAppointmentService
 
         await _db.Consultations.AddAsync(appointment, cancellationToken);
         await _db.SaveChangesAsync(cancellationToken);
+
+        string docMessage = $"A new {request.AppointmentType} consultation has been booked for {request.ScheduledDateTime.ToShortDateString()} at {request.ScheduledDateTime.ToShortTimeString()}.";
+        string patMessage = $"Your {request.AppointmentType} consultation is confirmed for {request.ScheduledDateTime.ToShortDateString()} at {request.ScheduledDateTime.ToShortTimeString()}.";
+        string cgMessage = $"{patient.User?.FullName ?? "Your patient"} has booked a new {request.AppointmentType} consultation with Dr. {doctor.User?.FullName ?? "doctor"} for {request.ScheduledDateTime.ToShortDateString()} at {request.ScheduledDateTime.ToShortTimeString()}.";
+        
+        string targetUrl = "/patient/dashboard";
+        string docTargetUrl = "/doctor/dashboard";
+        string cgTargetUrl = "/caregiver/dashboard";
+
+        if (request.AppointmentType.Contains("Video", StringComparison.OrdinalIgnoreCase))
+        {
+            docMessage += $" Meeting Link: {hostUrl}";
+            patMessage += $" Meeting Link: {participantUrl}";
+            cgMessage += $" Meeting Link: {participantUrl}";
+            
+            targetUrl = $"/consultations/{appointment.ConsultationId}/video";
+            docTargetUrl = $"/consultations/{appointment.ConsultationId}/video";
+            cgTargetUrl = $"/consultations/{appointment.ConsultationId}/video";
+        }
         
         await _notificationService.SendNotificationAsync(
             doctor.UserId, 
             "New Consultation Booked", 
-            $"A new {request.AppointmentType} consultation has been booked for {request.ScheduledDateTime.ToShortDateString()} at {request.ScheduledDateTime.ToShortTimeString()}.", 
+            docMessage, 
             "Consultation", 
-            "/doctor/dashboard", 
+            docTargetUrl, 
             cancellationToken);
 
         await _notificationService.SendNotificationAsync(
             patient.UserId, 
             "Consultation Confirmed", 
-            $"Your {request.AppointmentType} consultation is confirmed for {request.ScheduledDateTime.ToShortDateString()} at {request.ScheduledDateTime.ToShortTimeString()}.", 
+            patMessage, 
             "Consultation", 
-            "/patient/dashboard", 
+            targetUrl, 
             cancellationToken);
 
         await NotifyCaregiversAsync(
             patient.PatientId,
             "Patient Consultation Booked",
-            $"{patient.User?.FullName ?? "Your patient"} has booked a new {request.AppointmentType} consultation with Dr. {doctor.User?.FullName ?? "doctor"} for {request.ScheduledDateTime.ToShortDateString()} at {request.ScheduledDateTime.ToShortTimeString()}.",
+            cgMessage,
             "Consultation",
-            "/caregiver/dashboard",
+            cgTargetUrl,
             cancellationToken);
 
         return AppointmentServiceResult<AppointmentResponse>.Success(new AppointmentResponse { AppointmentId = appointment.ConsultationId, Status = appointment.Status });
@@ -152,9 +201,9 @@ public sealed class AppointmentService : IAppointmentService
 
     public async Task<AppointmentServiceResult<AppointmentResponse>> RescheduleAppointmentAsync(Guid appointmentId, Guid patientId, DateTime newTime, CancellationToken cancellationToken = default)
     {
-        newTime = newTime.Kind == DateTimeKind.Unspecified 
-            ? DateTime.SpecifyKind(newTime, DateTimeKind.Utc) 
-            : newTime.ToUniversalTime();
+        newTime = newTime.Kind == DateTimeKind.Utc 
+            ? newTime.ToLocalTime() 
+            : newTime;
 
         var patient = await _db.Patients.Include(p => p.User).FirstOrDefaultAsync(p => p.PatientId == patientId || p.UserId == patientId.ToString(), cancellationToken);
         if (patient == null) return AppointmentServiceResult<AppointmentResponse>.Failure("PatientNotFound", "Patient profile not found.", StatusCodes.Status404NotFound);
@@ -244,27 +293,39 @@ public sealed class AppointmentService : IAppointmentService
         var patient = await _db.Patients.FirstOrDefaultAsync(p => p.PatientId == patientId || p.UserId == patientId.ToString(), cancellationToken);
         if (patient == null) return AppointmentServiceResult<bool>.Failure("PatientNotFound", "Patient profile not found.", StatusCodes.Status404NotFound);
 
-        // Simple logic: Scan active medications. If no refill reminder exists, create one.
+        // Scan active medications
         var activeMeds = await _db.Medications
             .Where(m => m.PatientId == patient.PatientId && m.IsActive)
             .ToListAsync(cancellationToken);
 
+        // Load ALL existing pending/notifying reminders (not just IDs) so we can update them
         var existingReminders = await _db.RefillReminders
-            .Where(r => r.PatientId == patient.PatientId && r.Status == "Pending")
-            .Select(r => r.MedicationId)
+            .Where(r => r.PatientId == patient.PatientId && (r.Status == "Pending" || r.Status == "Notifying") && r.Medication.IsActive)
             .ToListAsync(cancellationToken);
+
+        var existingRemindersByMed = existingReminders.ToDictionary(r => r.MedicationId);
 
         var newReminders = new List<RefillReminder>();
         foreach (var med in activeMeds)
         {
-            if (!existingReminders.Contains(med.MedicationId))
+            int daysSupply = med.FrequencyPerDay > 0 ? (med.CurrentStock / med.FrequencyPerDay) : 0;
+            DateTime refillDate = DateTime.UtcNow.Date.AddDays(daysSupply > 0 ? daysSupply - 1 : 0);
+
+            if (existingRemindersByMed.TryGetValue(med.MedicationId, out var existingReminder))
+            {
+                // Update the existing reminder's date to reflect the new stock level
+                existingReminder.ReminderDate = refillDate;
+                existingReminder.Status = "Pending"; // Reset so notifications restart
+                existingReminder.LastNotifiedAt = null;
+            }
+            else
             {
                 newReminders.Add(new RefillReminder
                 {
                     ReminderId = Guid.NewGuid(),
                     PatientId = patient.PatientId,
                     MedicationId = med.MedicationId,
-                    ReminderDate = DateTime.UtcNow.AddDays(7), // Remind in 7 days
+                    ReminderDate = refillDate,
                     Status = "Pending",
                     CreatedAt = DateTime.UtcNow
                 });
@@ -274,8 +335,9 @@ public sealed class AppointmentService : IAppointmentService
         if (newReminders.Any())
         {
             await _db.RefillReminders.AddRangeAsync(newReminders, cancellationToken);
-            await _db.SaveChangesAsync(cancellationToken);
         }
+
+        await _db.SaveChangesAsync(cancellationToken);
 
         return AppointmentServiceResult<bool>.Success(true);
     }
@@ -300,7 +362,7 @@ public sealed class AppointmentService : IAppointmentService
 
         var refills = await _db.RefillReminders
             .Include(r => r.Medication)
-            .Where(r => r.PatientId == patient.PatientId)
+            .Where(r => r.PatientId == patient.PatientId && r.Medication.IsActive)
             .OrderByDescending(r => r.ReminderDate)
             .Select(r => new RefillReminderDto
             {
@@ -382,10 +444,69 @@ public sealed class AppointmentService : IAppointmentService
                 AppointmentType = c.Type,
                 ScheduledDateTime = c.ScheduledDateTime,
                 Status = c.Status,
-                Location = c.ZoomMeetingUrl
+                Location = c.ZoomMeetingUrl,
+                DoctorFullName = c.Doctor.User.FullName,
+                DurationMinutes = c.DurationMinutes
             })
             .ToListAsync(cancellationToken);
 
         return AppointmentServiceResult<List<AppointmentSummaryResponse>>.Success(consultations);
+    }
+
+    public async Task<AppointmentServiceResult<bool>> UpdateConsultationStatusAsync(Guid appointmentId, string status, CancellationToken cancellationToken = default)
+    {
+        if (status != "Completed" && status != "Missed" && status != "Scheduled" && status != "Cancelled")
+        {
+            return AppointmentServiceResult<bool>.Failure("InvalidStatus", "Invalid status value.", Microsoft.AspNetCore.Http.StatusCodes.Status400BadRequest);
+        }
+
+        var consultation = await _db.Consultations
+            .Include(c => c.Patient).ThenInclude(p => p.User)
+            .Include(c => c.Doctor).ThenInclude(d => d.User)
+            .FirstOrDefaultAsync(c => c.ConsultationId == appointmentId, cancellationToken);
+
+        if (consultation == null)
+        {
+            return AppointmentServiceResult<bool>.Failure("ConsultationNotFound", "Consultation not found.", Microsoft.AspNetCore.Http.StatusCodes.Status404NotFound);
+        }
+
+        consultation.Status = status;
+        await _db.SaveChangesAsync(cancellationToken);
+
+        // Notify patient and caregiver
+        if (consultation.Patient != null && !string.IsNullOrEmpty(consultation.Patient.UserId))
+        {
+            await _notificationService.SendNotificationAsync(
+                consultation.Patient.UserId,
+                $"Consultation {status}",
+                $"Your consultation with Dr. {consultation.Doctor?.User?.FullName ?? "doctor"} has been marked as {status}.",
+                "Consultation",
+                "/patient/dashboard",
+                cancellationToken);
+
+            await NotifyCaregiversAsync(
+                consultation.Patient.PatientId,
+                $"Patient Consultation {status}",
+                $"The consultation for {consultation.Patient.User?.FullName ?? "your patient"} with Dr. {consultation.Doctor?.User?.FullName ?? "doctor"} has been marked as {status}.",
+                "Consultation",
+                "/caregiver/dashboard",
+                cancellationToken);
+        }
+
+        return AppointmentServiceResult<bool>.Success(true);
+    }
+
+    public async Task<AppointmentServiceResult<bool>> MarkLinkOpenedAsync(Guid appointmentId, CancellationToken cancellationToken = default)
+    {
+        var consultation = await _db.Consultations.FirstOrDefaultAsync(c => c.ConsultationId == appointmentId, cancellationToken);
+        if (consultation == null)
+        {
+            return AppointmentServiceResult<bool>.Failure("ConsultationNotFound", "Consultation not found.", StatusCodes.Status404NotFound);
+        }
+
+        consultation.IsLinkOpened = true;
+        await _db.SaveChangesAsync(cancellationToken);
+        
+        return AppointmentServiceResult<bool>.Success(true);
     }
 }

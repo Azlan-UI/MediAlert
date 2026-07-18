@@ -1,3 +1,5 @@
+using MediAlert.DTOs.Compliance;
+
 namespace MediAlert.DTOs.Caregiver;
 
 public sealed class CaregiverComplianceOverviewResponse
@@ -18,5 +20,11 @@ public sealed class CaregiverComplianceOverviewResponse
 
   public int MissedDoseCount { get; set; }
 
+  public int TotalScheduledTillPresent { get; set; }
+
+  public int TotalScheduledNextDays { get; set; }
+
   public List<CaregiverMedicationComplianceRowResponse> MedicationRows { get; set; } = [];
+
+  public List<UnmarkedDoseResponse> UnmarkedDoses { get; set; } = [];
 }

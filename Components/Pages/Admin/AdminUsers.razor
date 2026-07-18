@@ -186,7 +186,26 @@
 
     private async Task ShowErrorAsync(HttpResponseMessage response)
     {
+        try
+        {
+            var errorData = await response.Content.ReadFromJsonAsync<ApiErrorResponse>(JsonOptions);
+            if (!string.IsNullOrWhiteSpace(errorData?.Message))
+            {
+                ShowError(errorData.Message);
+                return;
+            }
+        }
+        catch
+        {
+            // Ignore parsing errors and fallback to default message
+        }
+        
         ShowError($"Request failed with status {(int)response.StatusCode}.");
+    }
+
+    private sealed class ApiErrorResponse
+    {
+        public string? Message { get; set; }
     }
 
     private void ShowError(string message)

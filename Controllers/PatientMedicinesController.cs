@@ -19,15 +19,18 @@ public class PatientMedicinesController : ControllerBase
     private readonly ApplicationDbContext _dbContext;
     private readonly ILogger<PatientMedicinesController> _logger;
     private readonly MediAlert.Services.Notifications.INotificationService _notificationService;
+    private readonly MediAlert.Services.RxNav.IRxNavClient _rxNavClient;
 
     public PatientMedicinesController(
         ApplicationDbContext dbContext,
         ILogger<PatientMedicinesController> logger,
-        MediAlert.Services.Notifications.INotificationService notificationService)
+        MediAlert.Services.Notifications.INotificationService notificationService,
+        MediAlert.Services.RxNav.IRxNavClient rxNavClient)
     {
         _dbContext = dbContext;
         _logger = logger;
         _notificationService = notificationService;
+        _rxNavClient = rxNavClient;
     }
 
     [HttpGet]
@@ -235,6 +238,9 @@ public class PatientMedicinesController : ControllerBase
             StartDate = medication.StartDate,
             EndDate = medication.EndDate,
             IsActive = medication.IsActive,
+            PrescribingPhysician = medication.PrescribingPhysician,
+            PharmacyName = medication.PharmacyName,
+            CurrentStock = medication.CurrentStock,
             DoseSchedules = medication.DoseSchedules
                 .Where(ds => ds.IsActive)
                 .OrderBy(ds => ds.ScheduledTime)
@@ -253,7 +259,6 @@ public class PatientMedicinesController : ControllerBase
     [ProducesResponseType(typeof(PatientMedicationResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(PatientMedicationErrorResponse), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(PatientMedicationErrorResponse), StatusCodes.Status401Unauthorized)]
-    [ProducesResponseType(typeof(PatientMedicationErrorResponse), StatusCodes.Status409Conflict)]
     [ProducesResponseType(typeof(PatientMedicationErrorResponse), StatusCodes.Status404NotFound)]
     public async Task<IActionResult> EditMedicine(
         Guid medicationId,
@@ -273,135 +278,150 @@ public class PatientMedicinesController : ControllerBase
         var patient = await GetOrCreateCurrentPatientAsync(cancellationToken);
         if (patient is null) return Unauthorized();
 
-        var strategy = _dbContext.Database.CreateExecutionStrategy();
-        return await strategy.ExecuteAsync<IActionResult>(async () =>
+        // Do NOT use ExecutionStrategy here — it conflicts with ExecuteUpdateAsync
+        var medication = await _dbContext.Medications
+            .FirstOrDefaultAsync(m => m.PatientId == patient.PatientId && m.MedicationId == medicationId, cancellationToken);
+
+        if (medication == null) return NotFound(new PatientMedicationErrorResponse
         {
-            // Clear change tracker to ensure a clean state on retry
-            _dbContext.ChangeTracker.Clear();
+            Message = "Medication not found.",
+            Errors = new Dictionary<string, string[]> { { "General", new[] { "Not found" } } }
+        });
 
-            var medication = await _dbContext.Medications
-                .FirstOrDefaultAsync(m => m.PatientId == patient.PatientId && m.MedicationId == medicationId, cancellationToken);
+        // Detect name change — only call interaction API if name changed
+        bool drugNameChanged = !string.IsNullOrWhiteSpace(request.OriginalDrugName) &&
+            !request.DrugName.Trim().Equals(request.OriginalDrugName.Trim(), StringComparison.OrdinalIgnoreCase);
 
-            if (medication == null) return NotFound();
+        // --- Update all medication fields (including stock) ---
+        medication.DrugName = request.DrugName.Trim();
+        medication.DosageStrength = request.DosageStrength.Trim();
+        medication.DosageForm = request.DosageForm.Trim();
+        medication.FrequencyPerDay = request.FrequencyPerDay;
+        medication.StartDate = request.StartDate;
+        medication.EndDate = request.EndDate;
+        medication.PrescribingPhysician = request.PrescribingPhysician?.Trim();
+        medication.PharmacyName = request.PharmacyName?.Trim();
+        medication.CurrentStock = request.CurrentStock;
+        medication.UpdatedAt = DateTime.UtcNow;
 
-            await using var transaction = await _dbContext.Database.BeginTransactionAsync(cancellationToken);
+        // --- Recalculate RefillReminder ---
+        // Remind 1 day before stock runs out: reminderDate = today + (stock/freq) - 1
+        int daysSupply = request.FrequencyPerDay > 0 ? (request.CurrentStock / request.FrequencyPerDay) : 0;
+        DateTime refillDate = DateTime.UtcNow.Date.AddDays(daysSupply > 0 ? daysSupply - 1 : 0);
 
-            medication.DrugName = request.DrugName.Trim();
-            medication.DosageStrength = request.DosageStrength.Trim();
-            medication.DosageForm = request.DosageForm.Trim();
-            medication.FrequencyPerDay = request.FrequencyPerDay;
-            medication.StartDate = request.StartDate;
-            medication.EndDate = request.EndDate;
-            medication.PrescribingPhysician = request.PrescribingPhysician?.Trim();
-            medication.PharmacyName = request.PharmacyName?.Trim();
-            medication.UpdatedAt = DateTime.UtcNow;
+        var existingReminder = await _dbContext.RefillReminders
+            .FirstOrDefaultAsync(r => r.MedicationId == medicationId &&
+                (r.Status == "Pending" || r.Status == "Notifying"), cancellationToken);
 
-            // Soft-delete old schedules directly in the database
-            await _dbContext.DoseSchedules
-                .Where(ds => ds.MedicationId == medicationId && ds.IsActive)
-                .ExecuteUpdateAsync(s => s.SetProperty(d => d.IsActive, false), cancellationToken);
-
-            var firstDoseTime = ParseScheduledTime(request.ScheduledTime);
-            medication.DoseSchedules = new List<DoseSchedule>(); // Initialize for MapMedication
-            foreach (var scheduledTime in BuildDoseTimes(firstDoseTime, request.FrequencyPerDay))
+        if (existingReminder != null)
+        {
+            existingReminder.ReminderDate = refillDate;
+            existingReminder.Status = "Pending";  // Reset so notifications restart
+            existingReminder.LastNotifiedAt = null;
+        }
+        else
+        {
+            _dbContext.RefillReminders.Add(new RefillReminder
             {
-                var newSchedule = new DoseSchedule
-                {
-                    DoseScheduleId = Guid.NewGuid(),
-                    MedicationId = medication.MedicationId,
-                    ScheduledTime = scheduledTime,
-                    IsActive = true,
-                    CreatedAt = DateTime.UtcNow,
-                };
-                _dbContext.DoseSchedules.Add(newSchedule);
-                medication.DoseSchedules.Add(newSchedule);
-            }
+                ReminderId = Guid.NewGuid(),
+                PatientId = patient.PatientId,
+                MedicationId = medication.MedicationId,
+                ReminderDate = refillDate,
+                Status = "Pending",
+                CreatedAt = DateTime.UtcNow
+            });
+        }
 
+        // --- Rebuild Dose Schedules ---
+        // Load and mark old ones inactive via tracked entities (safe outside ExecutionStrategy)
+        var oldSchedules = await _dbContext.DoseSchedules
+            .Where(ds => ds.MedicationId == medicationId && ds.IsActive)
+            .ToListAsync(cancellationToken);
+        foreach (var ds in oldSchedules)
+            ds.IsActive = false;
+
+        var firstDoseTime = ParseScheduledTime(request.ScheduledTime);
+        var newDoseSchedules = BuildDoseTimes(firstDoseTime, request.FrequencyPerDay)
+            .Select(scheduledTime => new DoseSchedule
+            {
+                DoseScheduleId = Guid.NewGuid(),
+                MedicationId = medication.MedicationId,
+                ScheduledTime = scheduledTime,
+                IsActive = true,
+                CreatedAt = DateTime.UtcNow,
+            }).ToList();
+        _dbContext.DoseSchedules.AddRange(newDoseSchedules);
+
+        // --- Persist ---
+        try
+        {
+            await _dbContext.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException ex)
+        {
+            _logger.LogError(ex, "Database error updating medicine {MedicationId} for patient {PatientId}.", medication.MedicationId, patient.PatientId);
+            return StatusCode(StatusCodes.Status500InternalServerError, new PatientMedicationErrorResponse
+            {
+                Message = "An error occurred while saving the medicine. Please try again.",
+                Errors = new Dictionary<string, string[]> { { "General", new[] { "Database save failed" } } }
+            });
+        }
+
+        _logger.LogInformation("Patient {PatientId} updated medicine {MedicationId} ({DrugName}). Stock={Stock}, RefillDate={RefillDate}",
+            patient.PatientId, medication.MedicationId, medication.DrugName, request.CurrentStock, refillDate.ToShortDateString());
+
+        // Reload with full Include so MapMedication gets accurate DoseSchedules
+        var updatedMedication = await _dbContext.Medications
+            .Include(m => m.DoseSchedules)
+            .AsNoTracking()
+            .FirstOrDefaultAsync(m => m.MedicationId == medicationId, cancellationToken);
+
+        // --- Conditionally call interaction API ---
+        if (drugNameChanged)
+        {
+            _logger.LogInformation("Drug name changed '{Old}' -> '{New}', re-running interaction report.", request.OriginalDrugName, request.DrugName);
             try
             {
-                await _dbContext.SaveChangesAsync(cancellationToken);
-                await transaction.CommitAsync(cancellationToken);
+                using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                cts.CancelAfter(TimeSpan.FromSeconds(5));
+                await SaveInteractionReportForNewMedicineAsync(patient.PatientId, medication.DrugName, _rxNavClient, cts.Token, updateOthers: true);
             }
-            catch (DbUpdateConcurrencyException ex)
+            catch (OperationCanceledException)
             {
-                _logger.LogWarning(ex, "Concurrency conflict updating medicine {MedicationId} for patient {PatientId}. Attempting to resolve by checking current database state.", medication.MedicationId, patient.PatientId);
-
-                // Log detailed conflict information for troubleshooting
-                foreach (var entry in ex.Entries)
-                {
-                    var databaseValues = await entry.GetDatabaseValuesAsync(cancellationToken);
-                    if (databaseValues == null)
-                    {
-                        _logger.LogWarning("Entity {EntityType} with key {EntityKey} was deleted in the database.", 
-                            entry.Entity.GetType().Name, 
-                            entry.Metadata.FindPrimaryKey()?.Properties.Select(p => $"{p.Name}={entry.CurrentValues[p]}"));
-                    }
-                    else
-                    {
-                        _logger.LogWarning("Entity {EntityType} was modified. Database values differ from tracked values.", 
-                            entry.Entity.GetType().Name);
-                    }
-                }
-
-                // Verify if the medication still exists in the database
-                var existingMedication = await _dbContext.Medications
-                    .FirstOrDefaultAsync(m => m.PatientId == patient.PatientId && m.MedicationId == medicationId, cancellationToken);
-
-                if (existingMedication == null)
-                {
-                    _logger.LogWarning("Medication {MedicationId} for patient {PatientId} no longer exists in the database.", medicationId, patient.PatientId);
-                    return NotFound(new PatientMedicationErrorResponse
-                    {
-                        Message = "The medicine you are trying to update was deleted by another user. Please refresh your data.",
-                        Errors = new Dictionary<string, string[]> { { "General", new[] { "Medication not found" } } }
-                    });
-                }
-
-                // Clear the change tracker to reset the context
-                _dbContext.ChangeTracker.Clear();
-
-                // Return conflict status with user-friendly message
-                return StatusCode(StatusCodes.Status409Conflict, new PatientMedicationErrorResponse
-                {
-                    Message = "The medicine was modified by another user or process. Please refresh your data and try again.",
-                    Errors = new Dictionary<string, string[]> { { "General", new[] { "Concurrency conflict detected" } } }
-                });
+                _logger.LogWarning("Interaction report timed out during EditMedicine.");
             }
-            catch (DbUpdateException ex)
+            catch (Exception ex)
             {
-                _logger.LogError(ex, "Database error occurred while updating medicine {MedicationId} for patient {PatientId}.", medication.MedicationId, patient.PatientId);
-                return BadRequest(new PatientMedicationErrorResponse
-                {
-                    Message = "An error occurred while updating the medicine. Please try again.",
-                    Errors = new Dictionary<string, string[]> { { "General", new[] { "Database operation failed" } } }
-                });
+                _logger.LogError(ex, "Failed to regenerate interaction reports during EditMedicine.");
             }
+        }
+        else
+        {
+            _logger.LogInformation("Drug name unchanged — skipping interaction report.");
+        }
 
-            _logger.LogInformation("Patient {PatientId} successfully updated medicine {MedicationId} ({DrugName}).", patient.PatientId, medication.MedicationId, medication.DrugName);
+        // --- Notify caregivers ---
+        var caregiverUserIds = await _dbContext.CaregiverPatientLinks
+            .Include(l => l.Caregiver)
+            .Where(l => l.PatientId == patient.PatientId && l.Status == LinkStatuses.Approved)
+            .Select(l => l.Caregiver.UserId)
+            .ToListAsync(cancellationToken);
 
-            // Notify caregivers
-            var caregiverUserIds = await _dbContext.CaregiverPatientLinks
-                .Include(l => l.Caregiver)
-                .Where(l => l.PatientId == patient.PatientId && l.Status == LinkStatuses.Approved)
-                .Select(l => l.Caregiver.UserId)
-                .ToListAsync(cancellationToken);
-
-            foreach (var caregiverUserId in caregiverUserIds)
+        foreach (var caregiverUserId in caregiverUserIds)
+        {
+            if (!string.IsNullOrEmpty(caregiverUserId))
             {
-                if (!string.IsNullOrEmpty(caregiverUserId))
-                {
-                    await _notificationService.SendNotificationAsync(
-                        caregiverUserId,
-                        "Medication Updated",
-                        $"{patient.User?.FullName ?? "Your patient"} updated medication: {medication.DrugName}.",
-                        "Medication",
-                        "/caregiver/dashboard",
-                        cancellationToken);
-                }
+                await _notificationService.SendNotificationAsync(
+                    caregiverUserId,
+                    "Medication Updated",
+                    $"{patient.User?.FullName ?? "Your patient"} updated medication: {medication.DrugName}.",
+                    "Medication",
+                    "/caregiver/dashboard",
+                    cancellationToken);
             }
+        }
 
-            return Ok(MapMedication(medication));
-        });
+        return Ok(MapMedication(updatedMedication ?? medication));
     }
 
     [HttpDelete("{medicationId:guid}")]
@@ -489,9 +509,9 @@ public class PatientMedicinesController : ControllerBase
         if (request.FrequencyPerDay is < 1 or > 24)
             errors[nameof(request.FrequencyPerDay)] = new[] { "Frequency must be between 1 and 24." };
 
-        var validForms = new[] { "Tablet", "Capsule", "Liquid", "Injection" };
+        var validForms = new[] { "Tablet", "Capsule", "Liquid", "Injection", "Syrup", "Suspension", "Cream", "Ointment", "Drops", "Inhaler", "Patch", "Eye Drops", "Ear Drops", "Nasal Spray", "Suppository", "Other" };
         if (!validForms.Contains(request.DosageForm, StringComparer.OrdinalIgnoreCase))
-            errors[nameof(request.DosageForm)] = new[] { "Dosage form must be Tablet, Capsule, Liquid, or Injection." };
+            errors[nameof(request.DosageForm)] = new[] { "Dosage form must be a valid option." };
 
         if (request.StartDate == default)
             errors[nameof(request.StartDate)] = new[] { "Start date is required." };
@@ -518,9 +538,9 @@ public class PatientMedicinesController : ControllerBase
         if (request.FrequencyPerDay is < 1 or > 24)
             errors[nameof(request.FrequencyPerDay)] = new[] { "Frequency must be between 1 and 24." };
 
-        var validForms = new[] { "Tablet", "Capsule", "Liquid", "Injection" };
+        var validForms = new[] { "Tablet", "Capsule", "Liquid", "Injection", "Syrup", "Suspension", "Cream", "Ointment", "Drops", "Inhaler", "Patch", "Eye Drops", "Ear Drops", "Nasal Spray", "Suppository", "Other" };
         if (!validForms.Contains(request.DosageForm, StringComparer.OrdinalIgnoreCase))
-            errors[nameof(request.DosageForm)] = new[] { "Dosage form must be Tablet, Capsule, Liquid, or Injection." };
+            errors[nameof(request.DosageForm)] = new[] { "Dosage form must be a valid option." };
 
         if (request.StartDate == default)
             errors[nameof(request.StartDate)] = new[] { "Start date is required." };
@@ -547,5 +567,217 @@ public class PatientMedicinesController : ControllerBase
         {
             yield return firstDoseTime.Add(TimeSpan.FromHours(intervalHours * index));
         }
+    }
+
+    private async Task SaveInteractionReportForNewMedicineAsync(
+        Guid patientId,
+        string newDrugName,
+        MediAlert.Services.RxNav.IRxNavClient rxNavClient,
+        CancellationToken cancellationToken,
+        bool updateOthers = true)
+    {
+        // Get all active medications for the patient (except the newly added one)
+        var otherMeds = await _dbContext.Medications
+            .AsNoTracking()
+            .Where(m => m.PatientId == patientId && m.IsActive && m.DrugName != newDrugName)
+            .Select(m => m.DrugName)
+            .Distinct()
+            .ToListAsync(cancellationToken);
+
+        if (otherMeds.Count == 0)
+        {
+            var existingEmpty = await _dbContext.InteractionReports
+                .FirstOrDefaultAsync(ir => ir.PatientId == patientId && ir.QueryDrugName == newDrugName, cancellationToken);
+
+            if (existingEmpty != null)
+            {
+                existingEmpty.ExistingDrugNames = "None";
+                existingEmpty.SeverityLevel = "None";
+                existingEmpty.ExplanationText = $"{newDrugName}: No other active medications to check interactions against.";
+                existingEmpty.GeneratedAt = DateTime.UtcNow;
+                _dbContext.Entry(existingEmpty).State = EntityState.Modified;
+            }
+            else
+            {
+                var emptyReport = new InteractionReport
+                {
+                    PatientId = patientId,
+                    QueryDrugName = newDrugName,
+                    ExistingDrugNames = "None",
+                    SeverityLevel = "None",
+                    ExplanationText = $"{newDrugName}: No other active medications to check interactions against.",
+                    GeneratedAt = DateTime.UtcNow
+                };
+                _dbContext.InteractionReports.Add(emptyReport);
+            }
+            await _dbContext.SaveChangesAsync(cancellationToken);
+            return;
+        }
+
+        var rxcuis = new List<string>();
+        var nameToCui = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+        var newCui = await rxNavClient.GetRxCuiAsync(newDrugName, cancellationToken);
+        if (!string.IsNullOrEmpty(newCui))
+        {
+            rxcuis.Add(newCui);
+            nameToCui[newCui] = newDrugName;
+        }
+
+        foreach (var otherDrug in otherMeds)
+        {
+            var cui = await rxNavClient.GetRxCuiAsync(otherDrug, cancellationToken);
+            if (!string.IsNullOrEmpty(cui) && !rxcuis.Contains(cui))
+            {
+                rxcuis.Add(cui);
+                nameToCui[cui] = otherDrug;
+            }
+        }
+
+        var interactions = new List<MediAlert.Services.RxNav.DrugInteractionResult>();
+        if (rxcuis.Count >= 2)
+        {
+            interactions = await rxNavClient.CheckInteractionsAsync(rxcuis, cancellationToken);
+        }
+
+        var lines = new List<string>();
+        var overallSeverity = "None";
+        var comparedDrugsString = string.Join(", ", otherMeds);
+
+        foreach (var otherDrug in otherMeds)
+        {
+            var inter = interactions.FirstOrDefault(i =>
+                (i.Drug1Name.Contains(newDrugName, StringComparison.OrdinalIgnoreCase) && i.Drug2Name.Contains(otherDrug, StringComparison.OrdinalIgnoreCase)) ||
+                (i.Drug2Name.Contains(newDrugName, StringComparison.OrdinalIgnoreCase) && i.Drug1Name.Contains(otherDrug, StringComparison.OrdinalIgnoreCase))
+            );
+
+            string pairSeverity = "None";
+            string desc = "No known dangerous class interactions were detected.";
+
+            var hardcodedSev = GetHardcodedSeverity(newDrugName, otherDrug);
+            if (hardcodedSev != "None")
+            {
+                pairSeverity = hardcodedSev;
+                desc = GetHardcodedDescription(newDrugName, otherDrug);
+            }
+            else if (inter != null)
+            {
+                var apiSev = inter.Severity.ToLower().Trim();
+                if (apiSev == "high" || apiSev == "major") pairSeverity = "High";
+                else if (apiSev == "moderate") pairSeverity = "Moderate";
+                else pairSeverity = "None";
+
+                desc = inter.Description;
+            }
+
+            if (pairSeverity == "High") overallSeverity = "High";
+            else if (pairSeverity == "Moderate" && overallSeverity != "High") overallSeverity = "Moderate";
+
+            lines.Add($"{newDrugName} + {otherDrug} ({pairSeverity}): {desc}");
+        }
+
+        var existingReport = await _dbContext.InteractionReports
+            .FirstOrDefaultAsync(ir => ir.PatientId == patientId && ir.QueryDrugName == newDrugName, cancellationToken);
+
+        if (existingReport != null)
+        {
+            existingReport.ExistingDrugNames = comparedDrugsString;
+            existingReport.SeverityLevel = overallSeverity;
+            existingReport.ExplanationText = string.Join("\n", lines);
+            existingReport.GeneratedAt = DateTime.UtcNow;
+            _dbContext.Entry(existingReport).State = EntityState.Modified;
+        }
+        else
+        {
+            var report = new InteractionReport
+            {
+                PatientId = patientId,
+                QueryDrugName = newDrugName,
+                ExistingDrugNames = comparedDrugsString,
+                SeverityLevel = overallSeverity,
+                ExplanationText = string.Join("\n", lines),
+                GeneratedAt = DateTime.UtcNow
+            };
+            _dbContext.InteractionReports.Add(report);
+        }
+
+        await _dbContext.SaveChangesAsync(cancellationToken);
+
+        if (updateOthers)
+        {
+            foreach (var otherDrug in otherMeds)
+            {
+                try
+                {
+                    await SaveInteractionReportForNewMedicineAsync(patientId, otherDrug, rxNavClient, cancellationToken, updateOthers: false);
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogError(ex, "Failed to update interaction report for existing drug {OtherDrug} during EditMedicine", otherDrug);
+                }
+            }
+        }
+    }
+
+    private static string GetHardcodedSeverity(string drugA, string drugB)
+    {
+        var a = drugA.ToLower().Trim();
+        var b = drugB.ToLower().Trim();
+
+        bool IsPair(string d1, string d2) =>
+            (a.Contains(d1) && b.Contains(d2)) || (a.Contains(d2) && b.Contains(d1));
+
+        if (IsPair("warfarin", "aspirin")) return "High";
+        if (IsPair("warfarin", "ibuprofen")) return "High";
+        if (IsPair("sildenafil", "nitroglycerin")) return "High";
+        if (IsPair("simvastatin", "clarithromycin")) return "High";
+        if (IsPair("methotrexate", "trimethoprim")) return "High";
+
+        if (IsPair("lisinopril", "spironolactone")) return "Moderate";
+        if (IsPair("metformin", "cimetidine")) return "Moderate";
+        if (IsPair("aspirin", "ibuprofen")) return "Moderate";
+        if (IsPair("sertraline", "tramadol")) return "Moderate";
+        if (IsPair("ciprofloxacin", "calcium")) return "Moderate";
+        if (IsPair("levothyroxine", "iron")) return "Moderate";
+        if (IsPair("digoxin", "furosemide")) return "Moderate";
+
+        return "None";
+    }
+
+    private static string GetHardcodedDescription(string drugA, string drugB)
+    {
+        var a = drugA.ToLower().Trim();
+        var b = drugB.ToLower().Trim();
+
+        bool IsPair(string d1, string d2) =>
+            (a.Contains(d1) && b.Contains(d2)) || (a.Contains(d2) && b.Contains(d1));
+
+        if (IsPair("warfarin", "aspirin"))
+            return "Concomitant use of Warfarin and Aspirin increases the risk of serious bleeding, including gastrointestinal and intracranial hemorrhage.";
+        if (IsPair("warfarin", "ibuprofen"))
+            return "Co-administration of warfarin and ibuprofen may markedly increase the risk of upper gastrointestinal bleeding.";
+        if (IsPair("sildenafil", "nitroglycerin"))
+            return "Nitroglycerin co-administered with Sildenafil can cause a severe, potentially life-threatening drop in blood pressure.";
+        if (IsPair("simvastatin", "clarithromycin"))
+            return "Clarithromycin is a strong CYP3A4 inhibitor that can significantly increase Simvastatin blood levels, increasing the risk of rhabdomyolysis.";
+        if (IsPair("methotrexate", "trimethoprim"))
+            return "Trimethoprim increases methotrexate toxicity by inhibiting dihydrofolate reductase and competing for renal excretion.";
+
+        if (IsPair("lisinopril", "spironolactone"))
+            return "Concomitant use of ACE inhibitors and potassium-sparing diuretics can lead to severe hyperkalemia.";
+        if (IsPair("metformin", "cimetidine"))
+            return "Cimetidine increases Metformin exposure by competing for organic cation transporter-2 (OCT2) in kidneys.";
+        if (IsPair("aspirin", "ibuprofen"))
+            return "Ibuprofen may interfere with the antiplatelet effect of low-dose aspirin, potentially reducing its cardiovascular benefit.";
+        if (IsPair("sertraline", "tramadol"))
+            return "The combination of Sertraline and Tramadol increases serotonin levels, risking serotonin syndrome.";
+        if (IsPair("ciprofloxacin", "calcium"))
+            return "Calcium can significantly reduce the absorption of ciprofloxacin, reducing its antibacterial effectiveness.";
+        if (IsPair("levothyroxine", "iron"))
+            return "Iron supplements can reduce the absorption of levothyroxine by forming insoluble complexes.";
+        if (IsPair("digoxin", "furosemide"))
+            return "Furosemide-induced hypokalemia can increase the risk of digoxin toxicity.";
+
+        return "No specific interaction description available.";
     }
 }

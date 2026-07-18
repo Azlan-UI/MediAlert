@@ -1,0 +1,54 @@
+/* ── Mobile: Patient Dashboard ── */
+@media (max-width: 768px) {
+    /* Convert the 6-card stacked grid into a horizontal swipeable row */
+    .row.g-4.mb-5 {
+        display: flex;
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        -webkit-overflow-scrolling: touch;
+        gap: 0.6rem;
+        padding-bottom: 0.75rem;
+        /* Remove Bootstrap row negative margins */
+        margin-left: 0;
+        margin-right: 0;
+    }
+
+    /* Each card becomes a compact fixed-width tile */
+    .row.g-4.mb-5 > [class*="col-"] {
+        flex: 0 0 140px;
+        min-width: 140px;
+        padding: 0;
+    }
+
+    /* Compact card body for the tiles */
+    .row.g-4.mb-5 .card-body {
+        padding: 0.75rem 0.5rem;
+    }
+
+    .row.g-4.mb-5 .display-4 {
+        font-size: 2rem;
+        margin-bottom: 0.5rem !important;
+    }
+
+    .row.g-4.mb-5 h5 {
+        font-size: 0.85rem;
+        margin-bottom: 0.25rem;
+    }
+
+    .row.g-4.mb-5 p.small {
+        font-size: 0.72rem;
+        margin: 0;
+    }
+
+    /* Quick Actions row — reduce button size */
+    .d-flex.flex-wrap.gap-2 .btn {
+        padding: 0.4rem 0.8rem;
+        font-size: 0.82rem;
+    }
+
+    /* Add Medication button — full width on mobile */
+    .col-md-4.text-md-end .btn {
+        width: 100%;
+        margin-top: 0;
+    }
+}

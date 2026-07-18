@@ -1,9 +1,18 @@
 @page "/patient/compliance-test"
 @rendermode InteractiveServer
+@using System.Security.Claims
 @using System.Net.Http.Headers
 @using System.Text.Json
+@using System.Threading
 @using MediAlert.DTOs.Compliance
 @using MediAlert.DTOs.PatientMedications
+@using MediAlert.Data
+@using MediAlert.Models
+@using Microsoft.EntityFrameworkCore
+@using Microsoft.AspNetCore.Components.Authorization
+@implements IDisposable
+@inject ApplicationDbContext DbContext
+@inject AuthenticationStateProvider AuthStateProvider
 @inject NavigationManager Navigation
 @inject IJSRuntime JS
 
@@ -11,14 +20,9 @@
 
 <div class="container-fluid py-4">
     <div class="row mb-4 align-items-center">
-        <div class="col-md-8">
+        <div class="col-md-12">
             <h2 class="fw-bold text-dark mb-2">Intake Logs</h2>
             <p class="text-muted mb-0">Record your medication doses and track your compliance history.</p>
-        </div>
-        <div class="col-md-4 text-md-end mt-3 mt-md-0">
-            <button class="btn btn-outline-primary rounded-pill px-4 shadow-sm" @onclick="GoToComplianceReport">
-                <i class="bi bi-file-earmark-bar-graph me-1"></i> Full Report
-            </button>
         </div>
     </div>
 
@@ -205,19 +209,22 @@
 </div>
 
 @code {
+    private readonly SemaphoreSlim _semaphore = new SemaphoreSlim(1, 1);
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
     private string? token;
     private string? pageMessage;
 
     private bool hasError;
-    private bool isLoadingMedicines;
+    private bool isLoadingMedicines = true;
     private bool isRecordingIntake;
-    private bool isLoadingHistory;
+    private bool isLoadingHistory = true;
 
     private PatientMedicationListResponse? medicineList;
     private IntakeLogResponse? lastIntake;
     private ComplianceHistoryResponse? history;
+    
+    private HashSet<Guid> loggedTodayScheduleIds = new();
 
     private readonly IntakeForm intakeForm = new();
     private readonly HistoryForm historyForm = new();
@@ -227,52 +234,96 @@
             .SelectMany(medicine => medicine.DoseSchedules.Select(schedule =>
                 new DoseOption(
                     schedule.DoseScheduleId,
-                    $"{medicine.DrugName} at {schedule.ScheduledTime:HH:mm}")))
+                    $"{medicine.DrugName} at {schedule.ScheduledTime:hh:mm tt}")))
+            .Where(opt => !loggedTodayScheduleIds.Contains(opt.DoseScheduleId))
             .ToList()
         ?? [];
 
-    protected override async Task OnAfterRenderAsync(bool firstRender)
+    protected override async Task OnInitializedAsync()
     {
-        if (!firstRender)
-        {
-            return;
-        }
-
-        token = await JS.InvokeAsync<string?>("localStorage.getItem", "medialert_token");
-        await LoadMedicinesAsync();
-        
-        // Auto-load 7-day history on start if we have a patientId
-        if (medicineList != null && medicineList.PatientId != Guid.Empty)
-        {
-            await LoadHistoryAsync();
-        }
-        
-        StateHasChanged();
+        AuthStateProvider.AuthenticationStateChanged += OnAuthStateChanged;
+        await LoadMedicinesAndHistoryAsync();
     }
 
-    private async Task LoadMedicinesAsync()
+    private void OnAuthStateChanged(Task<AuthenticationState> task)
     {
-        isLoadingMedicines = true;
-        ClearMessage();
+        InvokeAsync(async delegate
+        {
+            await LoadMedicinesAndHistoryAsync();
+            StateHasChanged();
+        });
+    }
 
+    public void Dispose()
+    {
+        AuthStateProvider.AuthenticationStateChanged -= OnAuthStateChanged;
+    }
+
+    private async Task LoadMedicinesAndHistoryAsync()
+    {
+        await _semaphore.WaitAsync();
         try
         {
-            using var http = CreateHttpClient();
-            var response = await http.GetAsync("api/patient/medicines");
+            isLoadingMedicines = true;
+            isLoadingHistory = true;
+            ClearMessage();
+            
+            var authState = await AuthStateProvider.GetAuthenticationStateAsync();
+            var user = authState.User;
+            if (!(user.Identity?.IsAuthenticated ?? false)) return;
 
-            if (!response.IsSuccessStatusCode)
+            string userId = user.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+            if (string.IsNullOrEmpty(userId)) return;
+
+            var patient = await DbContext.Patients.FirstOrDefaultAsync(p => p.UserId == userId);
+            if (patient == null) return;
+
+            DateOnly today = DateOnly.FromDateTime(DateTime.Today);
+            loggedTodayScheduleIds = new HashSet<Guid>(await DbContext.IntakeLogs
+                .Where(l => l.PatientId == patient.PatientId && l.ScheduledDate == today)
+                .Select(l => l.DoseScheduleId)
+                .ToListAsync());
+
+            var source = await DbContext.Medications
+                .Include(m => m.DoseSchedules)
+                .AsNoTracking()
+                .Where(m => m.PatientId == patient.PatientId && m.IsActive)
+                .OrderBy(m => m.DrugName)
+                .ToListAsync();
+                
+            medicineList = new PatientMedicationListResponse
             {
-                await ShowErrorAsync(response);
-                return;
-            }
-
-            medicineList = await response.Content.ReadFromJsonAsync<PatientMedicationListResponse>(JsonOptions);
+                PatientId = patient.PatientId,
+                Medicines = source.Select(m => new PatientMedicationResponse
+                {
+                    PatientId = m.PatientId,
+                    MedicationId = m.MedicationId,
+                    DrugName = m.DrugName,
+                    DosageStrength = m.DosageStrength,
+                    DosageForm = m.DosageForm,
+                    FrequencyPerDay = m.FrequencyPerDay,
+                    StartDate = m.StartDate,
+                    EndDate = m.EndDate,
+                    IsActive = m.IsActive,
+                    DoseSchedules = m.DoseSchedules.Where(ds => ds.IsActive)
+                        .OrderBy(ds => ds.ScheduledTime)
+                        .Select(ds => new PatientDoseScheduleResponse
+                        {
+                            DoseScheduleId = ds.DoseScheduleId,
+                            ScheduledTime = ds.ScheduledTime,
+                            DayOfWeek = ds.DayOfWeek,
+                            IsActive = ds.IsActive
+                        }).ToList(),
+                }).ToList()
+            };
 
             var firstDose = DoseOptions.FirstOrDefault();
-            if (firstDose is not null && string.IsNullOrWhiteSpace(intakeForm.DoseScheduleId))
+            if (firstDose != null && string.IsNullOrWhiteSpace(intakeForm.DoseScheduleId))
             {
                 intakeForm.DoseScheduleId = firstDose.DoseScheduleId.ToString();
             }
+            
+            await LoadHistoryInternalAsync(patient.PatientId);
         }
         catch (Exception ex)
         {
@@ -281,7 +332,38 @@
         finally
         {
             isLoadingMedicines = false;
+            isLoadingHistory = false;
+            try { _semaphore.Release(); } catch (ObjectDisposedException) { }
         }
+    }
+    
+    private async Task LoadHistoryInternalAsync(Guid patientId)
+    {
+        DateOnly fromDate = DateOnly.FromDateTime(historyForm.FromDate);
+        DateOnly toDate = DateOnly.FromDateTime(historyForm.ToDate);
+        var list = await DbContext.IntakeLogs
+            .Include(l => l.DoseSchedule)
+                .ThenInclude(ds => ds.Medication)
+            .AsNoTracking()
+            .Where(l => l.PatientId == patientId && l.ScheduledDate >= fromDate && l.ScheduledDate <= toDate)
+            .OrderByDescending(l => l.ScheduledDate)
+            .ThenByDescending(l => l.ScheduledTime)
+            .ToListAsync();
+            
+        history = new ComplianceHistoryResponse
+        {
+            PatientId = patientId,
+            TotalLogs = list.Count,
+            Logs = list.Select(l => new IntakeLogResponse
+            {
+                IntakeLogId = l.IntakeLogId,
+                MedicationName = l.DoseSchedule?.Medication?.DrugName ?? "Unknown",
+                ScheduledDate = l.ScheduledDate,
+                ScheduledTime = l.ScheduledTime,
+                Status = l.Status,
+                Notes = l.Notes
+            }).ToList()
+        };
     }
 
     private async Task RecordIntakeAsync()
@@ -298,19 +380,25 @@
             return;
         }
 
-        isRecordingIntake = true;
-        ClearMessage();
-
+        await _semaphore.WaitAsync();
         try
         {
+            isRecordingIntake = true;
+            ClearMessage();
+            
+            if (string.IsNullOrWhiteSpace(token))
+            {
+                token = await JS.InvokeAsync<string?>("localStorage.getItem", "medialert_token");
+            }
+
             using var http = CreateHttpClient();
             var response = await http.PostAsJsonAsync("api/compliance/intake-logs", new RecordIntakeRequest
             {
                 PatientId = medicineList.PatientId,
                 DoseScheduleId = doseScheduleId,
-                ScheduledDate = DateOnly.FromDateTime(DateTime.Today),
+                ScheduledDate = DateOnly.FromDateTime(MediAlert.Utils.TimeUtils.GetLocalToday()),
                 Status = intakeForm.Status,
-                ActualTakenAt = intakeForm.Status is "Taken" or "Delayed" ? DateTime.UtcNow : null,
+                ActualTakenAt = intakeForm.Status is "Taken" or "Delayed" ? MediAlert.Utils.TimeUtils.GetLocalNow() : null,
                 Notes = intakeForm.Notes,
             });
 
@@ -322,7 +410,14 @@
 
             lastIntake = await response.Content.ReadFromJsonAsync<IntakeLogResponse>(JsonOptions);
             ShowSuccess("Dose recorded successfully.");
-            await LoadHistoryAsync();
+            
+            loggedTodayScheduleIds.Add(doseScheduleId);
+            intakeForm.Notes = string.Empty;
+            
+            var firstDose = DoseOptions.FirstOrDefault();
+            intakeForm.DoseScheduleId = firstDose?.DoseScheduleId.ToString() ?? string.Empty;
+            
+            await LoadHistoryInternalAsync(medicineList.PatientId);
         }
         catch (Exception ex)
         {
@@ -331,6 +426,7 @@
         finally
         {
             isRecordingIntake = false;
+            try { _semaphore.Release(); } catch (ObjectDisposedException) { }
         }
     }
 
@@ -342,25 +438,12 @@
             return;
         }
 
-        isLoadingHistory = true;
-        ClearMessage();
-
+        await _semaphore.WaitAsync();
         try
         {
-            using var http = CreateHttpClient();
-            var url = $"api/compliance/history?patientId={medicineList.PatientId}" +
-                      $"&fromDate={historyForm.FromDate:yyyy-MM-dd}" +
-                      $"&toDate={historyForm.ToDate:yyyy-MM-dd}";
-
-            var response = await http.GetAsync(url);
-
-            if (!response.IsSuccessStatusCode)
-            {
-                await ShowErrorAsync(response);
-                return;
-            }
-
-            history = await response.Content.ReadFromJsonAsync<ComplianceHistoryResponse>(JsonOptions);
+            isLoadingHistory = true;
+            ClearMessage();
+            await LoadHistoryInternalAsync(medicineList.PatientId);
         }
         catch (Exception ex)
         {
@@ -369,6 +452,7 @@
         finally
         {
             isLoadingHistory = false;
+            try { _semaphore.Release(); } catch (ObjectDisposedException) { }
         }
     }
 
@@ -443,8 +527,8 @@
 
     private sealed class HistoryForm
     {
-        public DateTime FromDate { get; set; } = DateTime.Today.AddDays(-7);
-        public DateTime ToDate { get; set; } = DateTime.Today;
+        public DateTime FromDate { get; set; } = MediAlert.Utils.TimeUtils.GetLocalToday().AddDays(-7);
+        public DateTime ToDate { get; set; } = MediAlert.Utils.TimeUtils.GetLocalToday();
     }
 
     private sealed record DoseOption(Guid DoseScheduleId, string Label);

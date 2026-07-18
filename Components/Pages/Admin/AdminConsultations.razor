@@ -41,28 +41,32 @@
                     @foreach (var c in consultations)
                     {
                         <tr>
-                            <td>@c.ScheduledDateTime.ToLocalTime().ToString("yyyy-MM-dd HH:mm")</td>
+                            <td>@c.ScheduledDateTime.ToString("yyyy-MM-dd HH:mm")</td>
                             <td>@c.PatientName</td>
                             <td>@c.DoctorName</td>
                             <td>@c.Type</td>
-                            <td>
-                                @if (c.Status == "Completed")
+                             <td>
+                                @if (c.Status.Equals("Completed", StringComparison.OrdinalIgnoreCase))
                                 {
                                     <span class="badge badge-success">Completed</span>
                                 }
-                                else if (c.Status == "Cancelled")
+                                else if (c.Status.Equals("Cancelled", StringComparison.OrdinalIgnoreCase))
                                 {
                                     <span class="badge badge-suspended">Cancelled</span>
                                 }
                                 else
                                 {
-                                    <span class="badge badge-pending">Scheduled</span>
+                                    <span class="badge badge-pending">@c.Status</span>
                                 }
                             </td>
                             <td>
-                                @if (c.Status == "Scheduled")
+                                @if (c.Status.Equals("Scheduled", StringComparison.OrdinalIgnoreCase))
                                 {
                                     <button class="btn btn-danger btn-sm" @onclick='() => CancelConsultationAsync(c.ConsultationId)'>Cancel</button>
+                                }
+                                else
+                                {
+                                    <span>—</span>
                                 }
                             </td>
                         </tr>

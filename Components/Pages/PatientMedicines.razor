@@ -3,79 +3,249 @@
 @using System.Net.Http.Headers
 @using System.Text.Json
 @using MediAlert.DTOs.PatientMedications
+@using MediAlert.DTOs.OpenFda
 @inject NavigationManager Navigation
 @inject IJSRuntime JS
 
-<PageTitle>Patient Medicines</PageTitle>
+<PageTitle>Patient Medications</PageTitle>
 
 <div class="container-fluid py-4">
     <div class="row mb-4">
         <div class="col-12">
-            <h2 class="fw-bold text-dark mb-2">@(editingMedicationId.HasValue ? "Edit Medicine" : "Add Medicine")</h2>
-            <p class="text-muted">Manage your active prescriptions and schedules.</p>
+            <h2 class="fw-bold text-dark mb-2">@(editingMedicationId.HasValue ? "Edit Medication" : "Add Medication")</h2>
+            <p class="text-muted">Manage your active prescriptions, scheduled times, and adherence tracking.</p>
         </div>
     </div>
-
-    @if (!string.IsNullOrWhiteSpace(statusMessage))
-    {
-        <div class="alert @(hasError ? "alert-danger" : "alert-success") border-0 shadow-sm mb-4">
-            @statusMessage
-        </div>
-    }
 
     <div class="row">
         <!-- Add/Edit Form Column -->
         <div class="col-lg-4 mb-4">
             <div class="card border-0 shadow-sm rounded-4">
                 <div class="card-body p-4">
-                    <EditForm Model="medicineForm" OnValidSubmit="AddMedicineAsync">
+                    <EditForm Model="medicineForm" OnSubmit="() => {}">
                         <DataAnnotationsValidator />
+                        <ValidationSummary class="text-danger small" />
 
                         <div class="mb-3">
                             <label for="medicineName" class="form-label fw-semibold">Medicine Name</label>
                             <InputText id="medicineName" class="form-control" @bind-Value="medicineForm.Name" placeholder="e.g., Lisinopril" />
+                            @if (apiErrors.TryGetValue("DrugName", out var nameErrors))
+                            {
+                                @foreach (var err in nameErrors)
+                                {
+                                    <div class="text-danger small mt-1">@err</div>
+                                }
+                            }
                         </div>
 
                         <div class="row g-3 mb-3">
                             <div class="col-6">
-                                <label for="dosage" class="form-label fw-semibold">Dosage</label>
-                                <InputText id="dosage" class="form-control" @bind-Value="medicineForm.Dosage" placeholder="e.g., 10mg" />
+                                <label for="strength" class="form-label fw-semibold">Strength</label>
+                                <InputText id="strength" class="form-control" @bind-Value="medicineForm.Strength" placeholder="e.g. 500 mg" />
+                                @if (apiErrors.TryGetValue("DosageStrength", out var strengthErrors))
+                                {
+                                    @foreach (var err in strengthErrors)
+                                    {
+                                        <div class="text-danger small mt-1">@err</div>
+                                    }
+                                }
                             </div>
                             <div class="col-6">
-                                <label for="dosageForm" class="form-label fw-semibold">Form</label>
-                                <InputText id="dosageForm" class="form-control" @bind-Value="medicineForm.DosageForm" placeholder="Tablet" />
+                                <label for="dosageForm" class="form-label fw-semibold">Dosage Form</label>
+                                <InputSelect id="dosageForm" class="form-select" @bind-Value="medicineForm.DosageForm">
+                                    <option value="Tablet">Tablet</option>
+                                    <option value="Capsule">Capsule</option>
+                                    <option value="Syrup">Syrup</option>
+                                    <option value="Suspension">Suspension</option>
+                                    <option value="Injection">Injection</option>
+                                    <option value="Cream">Cream</option>
+                                    <option value="Ointment">Ointment</option>
+                                    <option value="Drops">Drops</option>
+                                    <option value="Inhaler">Inhaler</option>
+                                    <option value="Patch">Patch</option>
+                                    <option value="Eye Drops">Eye Drops</option>
+                                    <option value="Ear Drops">Ear Drops</option>
+                                    <option value="Nasal Spray">Nasal Spray</option>
+                                    <option value="Suppository">Suppository</option>
+                                    <option value="Other">Other</option>
+                                </InputSelect>
                             </div>
                         </div>
 
                         <div class="row g-3 mb-3">
                             <div class="col-6">
-                                <label for="frequency" class="form-label fw-semibold">Freq/Day</label>
-                                <InputNumber id="frequency" class="form-control" @bind-Value="medicineForm.FrequencyPerDay" />
+                                <label for="amountQty" class="form-label fw-semibold">Amount: Qty</label>
+                                <InputNumber id="amountQty" class="form-control" @bind-Value="medicineForm.AmountQty" />
                             </div>
                             <div class="col-6">
-                                <label for="doseTime" class="form-label fw-semibold">First Dose</label>
-                                <InputText id="doseTime" type="time" class="form-control" @bind-Value="medicineForm.DoseTime" />
+                                <label for="amountUnit" class="form-label fw-semibold">Amount: Unit</label>
+                                <InputSelect id="amountUnit" class="form-select" @bind-Value="medicineForm.AmountUnit">
+                                    <option value="Tablet">Tablet</option>
+                                    <option value="Capsules">Capsules</option>
+                                    <option value="mL">mL</option>
+                                    <option value="mg">mg</option>
+                                    <option value="g">g</option>
+                                    <option value="Drops">Drops</option>
+                                    <option value="Puffs">Puffs</option>
+                                    <option value="Other">Other</option>
+                                </InputSelect>
                             </div>
                         </div>
 
-                        <div class="row g-3 mb-4">
+                        <div class="mb-3">
+                            <label for="currentStock" class="form-label fw-semibold">Current Stock (Total Pills/Doses)</label>
+                            <InputNumber id="currentStock" class="form-control" @bind-Value="medicineForm.CurrentStock" placeholder="e.g. 30" />
+                            @if (apiErrors.TryGetValue("CurrentStock", out var stockErrors))
+                            {
+                                @foreach (var err in stockErrors)
+                                {
+                                    <div class="text-danger small mt-1">@err</div>
+                                }
+                            }
+                        </div>
+
+                        <div class="mb-3">
+                            <label for="frequency" class="form-label fw-semibold">Frequency</label>
+                            <InputSelect id="frequency" class="form-select" @bind-Value="medicineForm.FrequencyText">
+                                <option value="Once Daily">Once Daily</option>
+                                <option value="Twice Daily">Twice Daily</option>
+                                <option value="Three Times Daily">Three Times Daily</option>
+                                <option value="Four Times Daily">Four Times Daily</option>
+                                <option value="As Needed">As Needed</option>
+                            </InputSelect>
+                        </div>
+
+                        <div class="mb-3">
+                            <label class="form-label fw-semibold">Dose Time(s)</label>
+                            <div class="d-flex gap-2 align-items-center mb-2">
+                                <select class="form-select" style="min-width: 80px; width: auto;" @bind="tempHour">
+                                    @for (int h = 1; h <= 12; h++)
+                                    {
+                                        var val = h.ToString("00");
+                                        <option value="@val">@val</option>
+                                    }
+                                </select>
+                                <span class="fw-bold">:</span>
+                                <select class="form-select" style="min-width: 80px; width: auto;" @bind="tempMinute">
+                                    @for (int m = 0; m < 60; m++)
+                                    {
+                                        var val = m.ToString("00");
+                                        <option value="@val">@val</option>
+                                    }
+                                </select>
+                                <select class="form-select" style="min-width: 80px; width: auto;" @bind="tempAmPm">
+                                    <option value="AM">AM</option>
+                                    <option value="PM">PM</option>
+                                </select>
+                                <button type="button" class="btn btn-outline-primary rounded-pill d-flex align-items-center justify-content-center" style="min-width: 44px; min-height: 44px;" @onclick="AddDoseTime">
+                                    <i class="bi bi-plus-lg"></i>
+                                </button>
+                            </div>
+                            
+                            @if (medicineForm.DoseTimes.Count > 0)
+                            {
+                                <div class="d-flex flex-wrap gap-1 mt-2">
+                                    @foreach (var time in medicineForm.DoseTimes)
+                                    {
+                                        <span class="badge bg-primary bg-opacity-10 text-primary border border-primary-subtle rounded-pill px-2 py-1 d-inline-flex align-items-center gap-1">
+                                            @time
+                                            <i class="bi bi-x-circle-fill text-danger cursor-pointer" @onclick="() => RemoveDoseTime(time)"></i>
+                                        </span>
+                                    }
+                                </div>
+                            }
+                            @if (apiErrors.TryGetValue("DoseTimes", out var doseErrors))
+                            {
+                                @foreach (var err in doseErrors)
+                                {
+                                    <div class="text-danger small mt-1">@err</div>
+                                }
+                            }
+                        </div>
+
+                        <div class="mb-3">
+                            <label for="reason" class="form-label fw-semibold">Reason / Condition</label>
+                            <InputSelect id="reason" class="form-select" @bind-Value="medicineForm.Reason">
+                                <option value="">-- Select Reason --</option>
+                                <option value="Infection">Infection</option>
+                                <option value="Pain">Pain</option>
+                                <option value="Diabetes">Diabetes</option>
+                                <option value="Hypertension">Hypertension</option>
+                                <option value="Allergy">Allergy</option>
+                                <option value="Anxiety">Anxiety</option>
+                                <option value="Insomnia">Insomnia</option>
+                                <option value="Other">Other</option>
+                            </InputSelect>
+                            @if (apiErrors.TryGetValue("Reason", out var reasonErrors))
+                            {
+                                @foreach (var err in reasonErrors)
+                                {
+                                    <div class="text-danger small mt-1">@err</div>
+                                }
+                            }
+                        </div>
+
+                        <div class="mb-3">
+                            <label for="doctor" class="form-label fw-semibold">Prescribing Doctor</label>
+                            <InputText id="doctor" class="form-control" @bind-Value="medicineForm.PrescribingPhysician" placeholder="e.g. Dr. Ahmed" />
+                            @if (apiErrors.TryGetValue("PrescribingPhysician", out var docErrors))
+                            {
+                                @foreach (var err in docErrors)
+                                {
+                                    <div class="text-danger small mt-1">@err</div>
+                                }
+                            }
+                        </div>
+
+                        <div class="form-check form-switch mb-3 d-flex align-items-center">
+                            <input class="form-check-input" type="checkbox" id="ongoingSwitch" @bind="medicineForm.IsOngoing" style="width: 2.25em; height: 1.15em; cursor: pointer; border-radius: 2em;" />
+                            <label class="form-check-label fw-semibold ms-2" for="ongoingSwitch">Ongoing Medication</label>
+                        </div>
+
+                        <div class="row g-3 mb-3">
                             <div class="col-6">
                                 <label for="startDate" class="form-label fw-semibold">Start Date</label>
-                                <InputDate id="startDate" class="form-control" @bind-Value="medicineForm.StartDate" />
+                                <InputDate id="startDate" class="form-control" @bind-Value="medicineForm.StartDate" min="@(editingMedicationId.HasValue ? null : DateTime.Today.ToString("yyyy-MM-dd"))" />
+                                @if (apiErrors.TryGetValue("StartDate", out var startErrors))
+                                {
+                                    @foreach (var err in startErrors)
+                                    {
+                                        <div class="text-danger small mt-1">@err</div>
+                                    }
+                                }
                             </div>
                             <div class="col-6">
-                                <label for="endDate" class="form-label fw-semibold">End Date (Opt)</label>
-                                <InputDate id="endDate" class="form-control" @bind-Value="medicineForm.EndDate" />
+                                <label for="endDate" class="form-label fw-semibold">End Date</label>
+                                <InputDate id="endDate" class="form-control" @bind-Value="medicineForm.EndDate" disabled="@medicineForm.IsOngoing" min="@(medicineForm.StartDate.ToString("yyyy-MM-dd"))" />
+                                @if (apiErrors.TryGetValue("EndDate", out var endErrors))
+                                {
+                                    @foreach (var err in endErrors)
+                                    {
+                                        <div class="text-danger small mt-1">@err</div>
+                                    }
+                                }
                             </div>
                         </div>
 
+                        <div class="mb-4">
+                            <label for="notes" class="form-label fw-semibold">Notes</label>
+                            <InputTextArea id="notes" class="form-control" @bind-Value="medicineForm.Notes" rows="2" placeholder="e.g. Take after food, avoid alcohol" />
+                        </div>
+
+                        @if (!string.IsNullOrWhiteSpace(statusMessage))
+                        {
+                            <div class="alert @(hasError ? "alert-danger" : "alert-success") border-0 shadow-sm mb-3">
+                                @statusMessage
+                            </div>
+                        }
+
                         <div class="d-grid gap-2">
-                            <button type="submit" class="btn btn-primary rounded-pill py-2" disabled="@isSaving">
+                            <button type="button" class="btn btn-primary rounded-pill py-2" @onclick="AddMedicineAsync" disabled="@isSaving">
                                 @if (isSaving)
                                 {
                                     <span class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>
                                 }
-                                @(editingMedicationId.HasValue ? "Update Medicine" : "Save Medicine")
+                                @(editingMedicationId.HasValue ? "Update Medication" : "Save Medication")
                             </button>
                             @if (editingMedicationId.HasValue)
                             {
@@ -116,33 +286,116 @@
                 <div class="row g-3">
                     @foreach (var medicine in medicineList.Medicines)
                     {
+                        var parsed = GetParsedMetadata(medicine);
                         <div class="col-md-6">
                             <div class="card h-100 border-0 shadow-sm rounded-4 position-relative overflow-hidden">
-                                <div class="position-absolute top-0 start-0 w-100" style="height: 4px; background: linear-gradient(90deg, #3b82f6, #60a5fa);"></div>
+                                <div class="position-absolute top-0 start-0 w-100" style="height: 6px; background: linear-gradient(90deg, #10b981, #34d399);"></div>
                                 <div class="card-body">
-                                    <div class="d-flex justify-content-between align-items-start mb-2">
+                                    <div class="d-flex justify-content-between align-items-start mb-3">
                                         <h5 class="card-title fw-bold text-dark mb-0">@medicine.DrugName</h5>
-                                        <span class="badge bg-light text-dark border">@medicine.DosageStrength @medicine.DosageForm</span>
+                                        <span class="badge bg-light text-success border border-success-subtle">@medicine.DosageStrength @medicine.DosageForm</span>
                                     </div>
-                                    <p class="text-muted small mb-3">
-                                        <i class="bi bi-clock-history me-1"></i> @medicine.FrequencyPerDay time(s) daily
-                                    </p>
                                     
-                                    <div class="mb-3 d-flex flex-wrap gap-1">
-                                        @foreach (var schedule in medicine.DoseSchedules)
+                                    <div class="row mb-2">
+                                        <div class="col-6">
+                                            <span class="text-muted small">Take:</span>
+                                            <p class="mb-0 fw-semibold text-dark">@parsed.Qty @parsed.Unit</p>
+                                        </div>
+                                        <div class="col-6">
+                                            <span class="text-muted small">Frequency:</span>
+                                            <p class="mb-0 fw-semibold text-dark">@parsed.FrequencyText</p>
+                                        </div>
+                                    </div>
+
+                                    <div class="mb-3">
+                                        <span class="text-muted small d-block mb-1">Scheduled Times:</span>
+                                        <div class="d-flex flex-wrap gap-1">
+                                            @if (parsed.DoseTimes.Count > 0)
+                                            {
+                                                @foreach (var time in parsed.DoseTimes)
+                                                {
+                                                    <span class="badge bg-info bg-opacity-10 text-info border border-info-subtle rounded-pill px-2 py-1">@time</span>
+                                                }
+                                            }
+                                            else
+                                            {
+                                                @foreach (var schedule in medicine.DoseSchedules)
+                                                {
+                                                    <span class="badge bg-info bg-opacity-10 text-info border border-info-subtle rounded-pill px-2 py-1">
+                                                        @FormatTimeOnly(schedule.ScheduledTime)
+                                                    </span>
+                                                }
+                                            }
+                                        </div>
+                                    </div>
+
+                                    <div class="row mb-3 bg-light p-2 rounded-3 g-2">
+                                        <div class="col-4">
+                                            <span class="text-muted small">Reason:</span>
+                                            <p class="mb-0 fw-semibold text-dark small">@(string.IsNullOrEmpty(parsed.Reason) ? "Not Provided" : parsed.Reason)</p>
+                                        </div>
+                                        <div class="col-4">
+                                            <span class="text-muted small">Doctor:</span>
+                                            <p class="mb-0 fw-semibold text-dark small">@(string.IsNullOrEmpty(medicine.PrescribingPhysician) ? "Not Provided" : medicine.PrescribingPhysician)</p>
+                                        </div>
+                                        <div class="col-4">
+                                            <span class="text-muted small">Stock:</span>
+                                            <p class="mb-0 fw-semibold text-dark small">@medicine.CurrentStock</p>
+                                        </div>
+                                    </div>
+
+                                    <div class="row mb-3 g-2">
+                                        <div class="col-6">
+                                            <span class="text-muted small">Started:</span>
+                                            <p class="mb-0 text-dark small">@medicine.StartDate.ToString("dd MMM yyyy")</p>
+                                        </div>
+                                        <div class="col-6">
+                                            <span class="text-muted small">Ends:</span>
+                                            <p class="mb-0 text-dark small">@(parsed.IsOngoing || medicine.EndDate == null ? "Ongoing" : medicine.EndDate.Value.ToString("dd MMM yyyy"))</p>
+                                        </div>
+                                    </div>
+
+                                    @if (!string.IsNullOrEmpty(parsed.Notes))
+                                    {
+                                        <div class="mb-3">
+                                            <span class="text-muted small">Notes:</span>
+                                            <p class="mb-0 text-dark small bg-light p-2 rounded-3 border-start border-3 border-secondary">@parsed.Notes</p>
+                                        </div>
+                                    }
+
+                                    <!-- Interaction Status Box -->
+                                    <div class="mt-3">
+                                        @if (interactions.TryGetValue(medicine.MedicationId, out var info))
                                         {
-                                            <span class="badge bg-primary bg-opacity-10 text-primary border border-primary-subtle rounded-pill px-2 py-1">
-                                                @schedule.ScheduledTime.ToString("HH:mm")
-                                            </span>
+                                            <div class="alert border-0 shadow-sm rounded-3 py-2 mb-0 small d-flex align-items-start" style="@info.AlertStyle">
+                                                <i class="@info.IconClass me-2"></i>
+                                                <div>
+                                                    <strong>Interaction Status:</strong> <span class="badge @info.BadgeClass rounded-pill px-2 py-0.5 small">@info.Severity</span>
+                                                    @if (!string.IsNullOrEmpty(info.InteractingDrugs))
+                                                    {
+                                                        <p class="mb-0 mt-1" style="font-size: 0.85rem;">Interacts with: @info.InteractingDrugs</p>
+                                                    }
+                                                </div>
+                                            </div>
+                                        }
+                                        else
+                                        {
+                                            <div class="alert alert-secondary border-0 shadow-sm rounded-3 py-2 mb-0 small d-flex align-items-center" style="background-color: #f8fafc; color: #64748b; border: 1px solid #e2e8f0 !important;">
+                                                <i class="bi bi-check-circle-fill text-success me-2"></i>
+                                                <div>
+                                                    <strong>Interaction Status:</strong> <span class="badge bg-secondary text-white rounded-pill px-2 py-0.5 small">None</span>
+                                                </div>
+                                            </div>
                                         }
                                     </div>
                                 </div>
-                                <div class="card-footer bg-transparent border-top-0 pt-0 pb-3 d-flex gap-2">
-                                    <button class="btn btn-sm btn-outline-primary rounded-pill px-3" @onclick="() => StartEdit(medicine)">
-                                        <i class="bi bi-pencil me-1"></i> Edit
+
+                                <div class="card-footer bg-transparent border-top-0 pt-0 pb-3 d-flex justify-content-between align-items-center w-100">
+                                    <button class="btn btn-primary rounded-pill px-4 py-2" @onclick="() => StartEdit(medicine)">
+                                        <i class="bi bi-pencil-fill me-1"></i> Edit
                                     </button>
-                                    <button class="btn btn-sm btn-outline-danger rounded-pill px-3" @onclick="() => ConfirmDeactivateAsync(medicine.MedicationId)">
-                                        <i class="bi bi-trash me-1"></i> Delete
+                                    <button class="btn btn-danger rounded-pill px-4 py-2" @onclick="() => ConfirmDeactivateAsync(medicine.MedicationId)">
+                                        <i class="bi bi-trash-fill me-1"></i> Delete
                                     </button>
                                 </div>
                             </div>
@@ -169,10 +422,12 @@
 
     private readonly MedicineForm medicineForm = new()
     {
-        FrequencyPerDay = 1,
         DosageForm = "Tablet",
-        DoseTime = "09:00",
-        StartDate = DateTime.Today
+        AmountQty = 1,
+        AmountUnit = "Tablet",
+        FrequencyText = "Once Daily",
+        StartDate = DateTime.Today,
+        IsOngoing = true
     };
 
     private PatientMedicationListResponse? medicineList;
@@ -183,31 +438,82 @@
     private bool isSaving;
 
     private Guid? editingMedicationId;
+    private string? originalDrugName; // tracks the drug name when edit starts
+
+    // Time picker temp variables
+    private string tempHour = "09";
+    private string tempMinute = "00";
+    private string tempAmPm = "AM";
+
+    // Client-side interactions lookup cache
+    private Dictionary<Guid, InteractionStatusInfo> interactions = new();
+    private Dictionary<string, string[]> apiErrors = new();
+
+    public class InteractionStatusInfo
+    {
+        public string Severity { get; set; } = "None";
+        public string InteractingDrugs { get; set; } = string.Empty;
+        public string BadgeClass { get; set; } = "bg-secondary";
+        public string AlertStyle { get; set; } = string.Empty;
+        public string IconClass { get; set; } = string.Empty;
+    }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (!firstRender)
-        {
-            return;
-        }
+        if (!firstRender) return;
 
         token = await JS.InvokeAsync<string?>("localStorage.getItem", "medialert_token");
         await LoadMedicinesAsync();
         StateHasChanged();
     }
 
+    private void AddDoseTime()
+    {
+        var formatted = $"{tempHour}:{tempMinute} {tempAmPm}";
+        if (!medicineForm.DoseTimes.Contains(formatted))
+        {
+            medicineForm.DoseTimes.Add(formatted);
+            medicineForm.DoseTimes = medicineForm.DoseTimes.OrderBy(t => t).ToList();
+        }
+    }
+
+    private void RemoveDoseTime(string time)
+    {
+        medicineForm.DoseTimes.Remove(time);
+    }
+
     private void StartEdit(PatientMedicationResponse medicine)
     {
         editingMedicationId = medicine.MedicationId;
+        originalDrugName = medicine.DrugName; // Remember original name to detect changes
         medicineForm.Name = medicine.DrugName;
-        medicineForm.Dosage = medicine.DosageStrength;
+        medicineForm.Strength = medicine.DosageStrength;
         medicineForm.DosageForm = medicine.DosageForm;
-        medicineForm.FrequencyPerDay = medicine.FrequencyPerDay;
         medicineForm.StartDate = medicine.StartDate.ToDateTime(TimeOnly.MinValue);
         medicineForm.EndDate = medicine.EndDate?.ToDateTime(TimeOnly.MinValue);
-        
-        var firstDose = medicine.DoseSchedules.FirstOrDefault();
-        medicineForm.DoseTime = firstDose != null ? firstDose.ScheduledTime.ToString("HH:mm") : "09:00";
+        medicineForm.PrescribingPhysician = medicine.PrescribingPhysician;
+
+        var parsed = GetParsedMetadata(medicine);
+        medicineForm.AmountQty = parsed.Qty;
+        medicineForm.AmountUnit = parsed.Unit;
+        medicineForm.FrequencyText = parsed.FrequencyText;
+        medicineForm.Reason = string.IsNullOrWhiteSpace(parsed.Reason) ? string.Empty : parsed.Reason;
+        medicineForm.Notes = parsed.Notes;
+        medicineForm.IsOngoing = medicine.EndDate == null;
+        medicineForm.CurrentStock = medicine.CurrentStock;
+        medicineForm.DoseTimes = parsed.DoseTimes;
+
+        if (medicineForm.DoseTimes.Count > 0)
+        {
+            var first = medicineForm.DoseTimes.First();
+            var parts = first.Split(':', ' ');
+            if (parts.Length >= 3)
+            {
+                tempHour = parts[0];
+                tempMinute = parts[1];
+                tempAmPm = parts[2];
+            }
+        }
     }
 
     private void CancelEdit()
@@ -232,7 +538,7 @@
                 return;
             }
 
-            statusMessage = "Medicine deleted successfully.";
+            statusMessage = "Medication deleted successfully.";
             await LoadMedicinesAsync(showLoading: false);
         }
         catch (Exception ex)
@@ -243,21 +549,97 @@
 
     private async Task AddMedicineAsync()
     {
+        apiErrors.Clear();
+        hasError = false;
+        statusMessage = null;
+
+        if (string.IsNullOrWhiteSpace(medicineForm.Name))
+            apiErrors["DrugName"] = new[] { "Medicine Name is required." };
+
+        if (string.IsNullOrWhiteSpace(medicineForm.Strength))
+            apiErrors["DosageStrength"] = new[] { "Strength is required." };
+
+        // DoseTimes required for new medicines; for edits, fall back to a default if empty
+        if (!editingMedicationId.HasValue && medicineForm.DoseTimes.Count == 0)
+            apiErrors["DoseTimes"] = new[] { "At least one dose time is required." };
+
+        // Reason and PrescribingPhysician are only required when ADDING a new medicine
+        if (!editingMedicationId.HasValue && string.IsNullOrWhiteSpace(medicineForm.Reason))
+            apiErrors["Reason"] = new[] { "Reason / Condition is required." };
+
+        if (!editingMedicationId.HasValue && string.IsNullOrWhiteSpace(medicineForm.PrescribingPhysician))
+            apiErrors["PrescribingPhysician"] = new[] { "Prescribing Doctor is required." };
+
+        if (medicineForm.StartDate == default)
+        {
+            apiErrors["StartDate"] = new[] { "Start Date is required." };
+        }
+        else if (!editingMedicationId.HasValue && medicineForm.StartDate < DateTime.Today)
+        {
+            // Only block past dates when ADDING a new medicine, not when editing an existing one
+            apiErrors["StartDate"] = new[] { "Start date cannot be in the past." };
+        }
+
+        if (!medicineForm.IsOngoing)
+        {
+            if (medicineForm.EndDate == null)
+                apiErrors["EndDate"] = new[] { "End Date is required." };
+            else if (medicineForm.EndDate < medicineForm.StartDate)
+                apiErrors["EndDate"] = new[] { "End date must be on or after start date." };
+        }
+
+        if (apiErrors.Count > 0)
+        {
+            hasError = true;
+            // Show user what is wrong instead of silently doing nothing
+            statusMessage = "Please fix the following errors: " + string.Join(", ", apiErrors.Values.SelectMany(e => e));
+            return;
+        }
+
         isSaving = true;
         statusMessage = null;
         hasError = false;
 
         try
         {
+            // Convert DoseTimes to 24h format for standard backend dose scheduling
+            // If editing and DoseTimes is empty (not loaded), use a safe default
+            string firstDoseTime = "09:00";
+            if (medicineForm.DoseTimes.Count > 0)
+            {
+                firstDoseTime = ConvertTo24h(medicineForm.DoseTimes.First());
+            }
+
+            // For edits, ensure FrequencyPerDay is at least 1 even if DoseTimes didn't load
+            int effectiveFrequency = medicineForm.DoseTimes.Count > 0 ? medicineForm.DoseTimes.Count : 1;
+
+            // Create JSON Metadata to serialize inside PharmacyName
+            var metadata = new MedicationMetadata
+            {
+                Qty = medicineForm.AmountQty,
+                Unit = medicineForm.AmountUnit,
+                FrequencyText = medicineForm.FrequencyText,
+                Reason = medicineForm.Reason,
+                Notes = medicineForm.Notes,
+                IsOngoing = medicineForm.IsOngoing,
+                DoseTimes = medicineForm.DoseTimes
+            };
+            string serializedMetadata = JsonSerializer.Serialize(metadata);
+
             var request = new UpdatePatientMedicationRequest
             {
                 DrugName = medicineForm.Name,
-                DosageStrength = medicineForm.Dosage,
+                DosageStrength = medicineForm.Strength,
                 DosageForm = medicineForm.DosageForm,
-                FrequencyPerDay = medicineForm.FrequencyPerDay,
-                ScheduledTime = medicineForm.DoseTime,
+                FrequencyPerDay = effectiveFrequency,
+                ScheduledTime = firstDoseTime,
                 StartDate = DateOnly.FromDateTime(medicineForm.StartDate),
-                EndDate = medicineForm.EndDate is null ? null : DateOnly.FromDateTime(medicineForm.EndDate.Value)
+                EndDate = medicineForm.IsOngoing ? null : (medicineForm.EndDate is null ? null : DateOnly.FromDateTime(medicineForm.EndDate.Value)),
+                PrescribingPhysician = medicineForm.PrescribingPhysician,
+                PharmacyName = serializedMetadata,
+                CurrentStock = medicineForm.CurrentStock,
+                // Pass original drug name so backend only calls interaction API when name changes
+                OriginalDrugName = editingMedicationId.HasValue ? originalDrugName : null
             };
 
             using var http = CreateHttpClient();
@@ -265,12 +647,6 @@
 
             if (editingMedicationId.HasValue)
             {
-                bool confirmed = await JS.InvokeAsync<bool>("confirm", "Updating this medication will recalculate future dose schedules. Proceed?");
-                if (!confirmed)
-                {
-                    isSaving = false;
-                    return;
-                }
                 response = await http.PutAsJsonAsync($"api/patient/medicines/{editingMedicationId.Value}", request);
             }
             else
@@ -281,25 +657,40 @@
             if (!response.IsSuccessStatusCode)
             {
                 await ShowErrorAsync(response);
+                await InvokeAsync(StateHasChanged);
                 return;
             }
 
-            statusMessage = editingMedicationId.HasValue ? "Medicine updated." : "Medicine saved.";
+            bool wasEdit = editingMedicationId.HasValue;
+            
             editingMedicationId = null;
             ResetForm();
-            await LoadMedicinesAsync(showLoading: false);
+
+            string? drugNameToReport = null;
+            if (!wasEdit || !string.Equals(originalDrugName, request.DrugName, StringComparison.OrdinalIgnoreCase))
+            {
+                drugNameToReport = request.DrugName;
+            }
+
+            await LoadMedicinesAsync(showLoading: false, newlyAddedDrug: drugNameToReport);
+            // Set success message AFTER load (LoadMedicinesAsync clears it)
+            statusMessage = "Medication updated successfully!";
+            hasError = false;
+            await InvokeAsync(StateHasChanged);
         }
         catch (Exception ex)
         {
             ShowError(ex.Message);
+            await InvokeAsync(StateHasChanged);
         }
         finally
         {
             isSaving = false;
+            await InvokeAsync(StateHasChanged);
         }
     }
 
-    private async Task LoadMedicinesAsync(bool showLoading = true)
+    private async Task LoadMedicinesAsync(bool showLoading = true, string newlyAddedDrug = null)
     {
         if (showLoading)
         {
@@ -308,20 +699,8 @@
 
         statusMessage = null;
         hasError = false;
-
         try
         {
-            if (string.IsNullOrWhiteSpace(token))
-            {
-                token = await JS.InvokeAsync<string?>("localStorage.getItem", "medialert_token");
-            }
-
-            if (string.IsNullOrWhiteSpace(token))
-            {
-                ShowError("No patient token found. Please log in again.");
-                return;
-            }
-
             using var http = CreateHttpClient();
             var response = await http.GetAsync("api/patient/medicines");
 
@@ -331,7 +710,17 @@
                 return;
             }
 
-            medicineList = await response.Content.ReadFromJsonAsync<PatientMedicationListResponse>(JsonOptions);
+            var newList = await response.Content.ReadFromJsonAsync<PatientMedicationListResponse>(JsonOptions);
+            if (newList != null)
+            {
+                medicineList = newList;
+            }
+            await InvokeAsync(StateHasChanged);
+            if (medicineList?.Medicines != null)
+            {
+                // Run background drug interaction checks
+                _ = Task.Run(async () => await CheckAllInteractionsAsync(newlyAddedDrug));
+            }
         }
         catch (Exception ex)
         {
@@ -341,6 +730,162 @@
         {
             isLoading = false;
         }
+    }
+
+    private async Task CheckAllInteractionsAsync(string newlyAddedDrug = null)
+    {
+        if (medicineList?.Medicines == null || medicineList.Medicines.Count < 2)
+        {
+            await InvokeAsync(() =>
+            {
+                interactions = new Dictionary<Guid, InteractionStatusInfo>();
+                StateHasChanged();
+            });
+            return;
+        }
+
+        var activeMedicines = medicineList.Medicines.ToList();
+        var tempInteractions = new Dictionary<Guid, InteractionStatusInfo>();
+
+        try
+        {
+            using var http = CreateHttpClient();
+            var joinedDrugs = string.Join(",", activeMedicines.Select(m => m.DrugName));
+            var interResponse = await http.GetAsync($"api/openfda/drugs/interactions/check?drugs={Uri.EscapeDataString(joinedDrugs)}");
+            
+            if (interResponse.IsSuccessStatusCode)
+            {
+                var result = await interResponse.Content.ReadFromJsonAsync<RxNavCheckResult>(JsonOptions);
+                if (result?.Interactions != null)
+                {
+                    foreach (var med in activeMedicines)
+                    {
+                        var allInteractionsForDrug = result.Interactions.Where(inter => 
+                            inter.DrugA.Equals(med.DrugName, StringComparison.OrdinalIgnoreCase) ||
+                            inter.DrugB.Equals(med.DrugName, StringComparison.OrdinalIgnoreCase)
+                        ).ToList();
+
+                        var pairInteractions = allInteractionsForDrug.Where(i => i.Severity != "None").ToList();
+
+                        if (pairInteractions.Count > 0)
+                        {
+                            var worstInter = pairInteractions
+                                .OrderBy(i => i.Severity == "Major" ? 0 : i.Severity == "Moderate" ? 1 : 2)
+                                .First();
+
+                            var otherDrugs = pairInteractions.Select(i => 
+                                i.DrugA.Equals(med.DrugName, StringComparison.OrdinalIgnoreCase) ? i.DrugB : i.DrugA
+                            ).Distinct();
+
+                            var badgeClass = worstInter.Severity == "Major" ? "bg-danger" : worstInter.Severity == "Moderate" ? "bg-warning text-dark" : "bg-info";
+                            var alertStyle = worstInter.Severity == "Major" 
+                                ? "background-color: #fef2f2; color: #ef4444; border: 1px solid #fca5a5 !important;"
+                                : "background-color: #fff9e6; color: #d97706; border: 1px solid #fcd34d !important;";
+                            var iconClass = worstInter.Severity == "Major" ? "bi bi-exclamation-octagon-fill text-danger me-2 mt-1" : "bi bi-exclamation-triangle-fill text-warning me-2 mt-1";
+
+                            tempInteractions[med.MedicationId] = new InteractionStatusInfo
+                            {
+                                Severity = worstInter.Severity,
+                                InteractingDrugs = string.Join(", ", otherDrugs),
+                                BadgeClass = badgeClass,
+                                AlertStyle = alertStyle,
+                                IconClass = iconClass
+                            };
+                        }
+
+                        // Auto-save the interaction report if this is a newly added/edited drug
+                        if (!string.IsNullOrEmpty(newlyAddedDrug) && med.DrugName.Equals(newlyAddedDrug, StringComparison.OrdinalIgnoreCase))
+                        {
+                            try
+                            {
+                                var allOtherDrugs = allInteractionsForDrug.Select(i => 
+                                    i.DrugA.Equals(med.DrugName, StringComparison.OrdinalIgnoreCase) ? i.DrugB : i.DrugA
+                                ).Distinct().ToList();
+
+                                var explanations = allInteractionsForDrug.Select(inter => 
+                                {
+                                    var otherDrug = inter.DrugA.Equals(med.DrugName, StringComparison.OrdinalIgnoreCase) ? inter.DrugB : inter.DrugA;
+                                    return $"{med.DrugName} + {otherDrug} ({inter.Severity}): {inter.Description}";
+                                });
+
+                                var worstSeverity = allInteractionsForDrug.Any() 
+                                    ? allInteractionsForDrug.OrderBy(i => i.Severity == "Major" ? 0 : i.Severity == "Moderate" ? 1 : i.Severity == "Minor" ? 2 : 3).First().Severity 
+                                    : "None";
+
+                                var saveRequest = new SaveInteractionReportRequest
+                                {
+                                    QueryDrugName = med.DrugName,
+                                    ExistingDrugNames = string.Join(", ", allOtherDrugs),
+                                    SeverityLevel = worstSeverity,
+                                    ExplanationText = string.Join("\n", explanations)
+                                };
+                                await http.PostAsJsonAsync("api/openfda/drugs/reports", saveRequest);
+                            }
+                            catch { /* Ignore save errors */ }
+                        }
+                    }
+                }
+            }
+        }
+        catch
+        {
+            // Silence exceptions to keep UI running
+        }
+
+        await InvokeAsync(() =>
+        {
+            interactions = tempInteractions;
+            StateHasChanged();
+        });
+    }
+
+    private sealed class RxNavCheckResult
+    {
+        public List<MediAlert.Services.InteractionEngine.UnifiedInteractionResult> Interactions { get; set; } = [];
+    }
+
+    private string FormatTimeOnly(TimeOnly time)
+    {
+        return DateTime.Today.Add(time.ToTimeSpan()).ToString("hh:mm tt");
+    }
+
+    private string ConvertTo24h(string amPmTime)
+    {
+        if (DateTime.TryParse(amPmTime, out var dt))
+        {
+            return dt.ToString("HH:mm");
+        }
+        return "09:00";
+    }
+
+    private MedicationMetadata GetParsedMetadata(PatientMedicationResponse medicine)
+    {
+        if (!string.IsNullOrEmpty(medicine.PharmacyName) && medicine.PharmacyName.StartsWith("{") && medicine.PharmacyName.EndsWith("}"))
+        {
+            try
+            {
+                return JsonSerializer.Deserialize<MedicationMetadata>(medicine.PharmacyName, JsonOptions) ?? new MedicationMetadata();
+            }
+            catch {}
+        }
+
+        // Fallback for backward compatibility
+        var fallbackTimes = new List<string>();
+        foreach (var ds in medicine.DoseSchedules)
+        {
+            fallbackTimes.Add(FormatTimeOnly(ds.ScheduledTime));
+        }
+
+        return new MedicationMetadata
+        {
+            Qty = 1,
+            Unit = medicine.DosageForm,
+            FrequencyText = medicine.FrequencyPerDay > 1 ? $"{medicine.FrequencyPerDay} Times Daily" : "Once Daily",
+            Reason = "Not Provided",
+            Notes = "",
+            IsOngoing = medicine.EndDate == null,
+            DoseTimes = fallbackTimes
+        };
     }
 
     private HttpClient CreateHttpClient()
@@ -361,6 +906,10 @@
     private async Task ShowErrorAsync(HttpResponseMessage response)
     {
         var error = await response.Content.ReadFromJsonAsync<PatientMedicationErrorResponse>(JsonOptions);
+        if (error?.Errors != null)
+        {
+            apiErrors = error.Errors;
+        }
         ShowError(error?.Message ?? $"Request failed with status {(int)response.StatusCode}.");
     }
 
@@ -372,13 +921,21 @@
 
     private void ResetForm()
     {
+        apiErrors.Clear();
         medicineForm.Name = string.Empty;
-        medicineForm.Dosage = string.Empty;
+        medicineForm.Strength = string.Empty;
         medicineForm.DosageForm = "Tablet";
-        medicineForm.FrequencyPerDay = 1;
-        medicineForm.DoseTime = "09:00";
+        medicineForm.AmountQty = 1;
+        medicineForm.AmountUnit = "Tablet";
+        medicineForm.FrequencyText = "Once Daily";
+        medicineForm.DoseTimes.Clear();
+        medicineForm.Reason = string.Empty;
+        medicineForm.PrescribingPhysician = string.Empty;
         medicineForm.StartDate = DateTime.Today;
         medicineForm.EndDate = null;
+        medicineForm.IsOngoing = true;
+        medicineForm.Notes = string.Empty;
+        medicineForm.CurrentStock = 0;
     }
 
     private void GoToComplianceTest()
@@ -389,11 +946,29 @@
     private sealed class MedicineForm
     {
         public string Name { get; set; } = string.Empty;
-        public string Dosage { get; set; } = string.Empty;
-        public string DosageForm { get; set; } = string.Empty;
-        public int FrequencyPerDay { get; set; }
-        public string DoseTime { get; set; } = string.Empty;
+        public string Strength { get; set; } = string.Empty;
+        public string DosageForm { get; set; } = "Tablet";
+        public int AmountQty { get; set; } = 1;
+        public string AmountUnit { get; set; } = "Tablet";
+        public string FrequencyText { get; set; } = "Once Daily";
+        public List<string> DoseTimes { get; set; } = new();
+        public string Reason { get; set; } = string.Empty;
+        public string? PrescribingPhysician { get; set; }
         public DateTime StartDate { get; set; }
         public DateTime? EndDate { get; set; }
+        public bool IsOngoing { get; set; }
+        public string? Notes { get; set; }
+        public int CurrentStock { get; set; } = 0;
+    }
+
+    private sealed class MedicationMetadata
+    {
+        public int Qty { get; set; } = 1;
+        public string Unit { get; set; } = "Tablet";
+        public string FrequencyText { get; set; } = "Once Daily";
+        public string? Reason { get; set; }
+        public string? Notes { get; set; }
+        public bool IsOngoing { get; set; }
+        public List<string> DoseTimes { get; set; } = new();
     }
 }

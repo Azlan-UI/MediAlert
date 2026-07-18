@@ -47,7 +47,7 @@
                         @foreach (var appt in GetAppointmentsForDate(date))
                         {
                             <div class="calendar-event">
-                                <span class="time">@appt.ScheduledDateTime.ToLocalTime().ToString("HH:mm")</span>
+                                <span class="time">@appt.ScheduledDateTime.ToString("HH:mm")</span>
                                 <span class="title">@appt.AppointmentType</span>
                             </div>
                         }

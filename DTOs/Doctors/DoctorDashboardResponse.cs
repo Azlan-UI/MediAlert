@@ -10,4 +10,5 @@ public class DoctorDashboardResponse
     public string VerificationStatus { get; set; } = string.Empty;
     public string? RejectionReason { get; set; }
     public List<ConsultationSummaryResponse> UpcomingAppointments { get; set; } = new();
+    public List<ConsultationSummaryResponse> PastAppointments { get; set; } = new();
 }

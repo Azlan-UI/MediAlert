@@ -1,0 +1,65 @@
+@using Microsoft.AspNetCore.Components.Authorization
+
+<AuthorizeView>
+    <Authorized>
+        <nav class="mobile-bottom-nav d-md-none shadow-lg">
+            <AuthorizeView Roles="Patient">
+                <Authorized Context="patientContext">
+                    <NavLink class="nav-item text-center" href="patient/dashboard" Match="NavLinkMatch.All">
+                        <i class="bi bi-speedometer2 d-block mb-1"></i>
+                        <span>Home</span>
+                    </NavLink>
+                    <NavLink class="nav-item text-center" href="patient/calendar">
+                        <i class="bi bi-calendar-event-fill d-block mb-1"></i>
+                        <span>Calendar</span>
+                    </NavLink>
+                    <NavLink class="nav-item text-center" href="patient/medicines">
+                        <i class="bi bi-capsule d-block mb-1"></i>
+                        <span>Meds</span>
+                    </NavLink>
+                </Authorized>
+            </AuthorizeView>
+
+            <AuthorizeView Roles="Doctor">
+                <Authorized Context="doctorContext">
+                    <NavLink class="nav-item text-center" href="doctor/dashboard" Match="NavLinkMatch.All">
+                        <i class="bi bi-speedometer2 d-block mb-1"></i>
+                        <span>Home</span>
+                    </NavLink>
+                    <NavLink class="nav-item text-center" href="doctor/availability">
+                        <i class="bi bi-calendar-check d-block mb-1"></i>
+                        <span>Schedule</span>
+                    </NavLink>
+                </Authorized>
+            </AuthorizeView>
+
+            <AuthorizeView Roles="Caregiver">
+                <Authorized Context="caregiverContext">
+                    <NavLink class="nav-item text-center" href="caregiver/dashboard" Match="NavLinkMatch.All">
+                        <i class="bi bi-people-fill d-block mb-1"></i>
+                        <span>Patients</span>
+                    </NavLink>
+                </Authorized>
+            </AuthorizeView>
+
+            <AuthorizeView Roles="Admin">
+                <Authorized Context="adminContext">
+                    <NavLink class="nav-item text-center" href="admin/dashboard" Match="NavLinkMatch.All">
+                        <i class="bi bi-speedometer2 d-block mb-1"></i>
+                        <span>Dashboard</span>
+                    </NavLink>
+                    <NavLink class="nav-item text-center" href="admin/users">
+                        <i class="bi bi-people-fill d-block mb-1"></i>
+                        <span>Users</span>
+                    </NavLink>
+                </Authorized>
+            </AuthorizeView>
+
+            <NavLink class="nav-item text-center" href="profile">
+                <i class="bi bi-person-fill d-block mb-1"></i>
+                <span>Profile</span>
+            </NavLink>
+        </nav>
+    </Authorized>
+</AuthorizeView>
+

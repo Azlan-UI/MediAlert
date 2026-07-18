@@ -3,7 +3,7 @@
 <div class="brand-header">
     <a class="brand-header-logo" href="">
         <span class="bi bi-heart-pulse-fill brand-icon"></span>
-        <h2>MediAlert</h2>
+        <h2 class="text-white mb-0" style="font-weight: 700;">MediAlert</h2>
     </a>
 </div>
 
@@ -13,13 +13,13 @@
             <NotAuthorized>
                 <div class="nav-item px-2">
                     <NavLink class="nav-link" href="SignUp">
-                        <span class="bi bi-person-badge-fill" aria-hidden="true"></span> Sign Up
+                        <span class="bi bi-person-badge-fill text-primary" aria-hidden="true"></span> Sign Up
                     </NavLink>
                 </div>
 
                 <div class="nav-item px-2">
                     <NavLink class="nav-link" href="login">
-                        <span class="bi bi-person-badge-fill" aria-hidden="true"></span> Login
+                        <span class="bi bi-person-badge-fill text-primary" aria-hidden="true"></span> Login
                     </NavLink>
                 </div>
             </NotAuthorized>
@@ -32,7 +32,7 @@
                 </div>
                 <div class="nav-item px-2">
                     <NavLink class="nav-link" href="patient/dashboard">
-                        <span class="bi bi-speedometer2" aria-hidden="true"></span> Dashboard
+                        <span class="bi bi-speedometer2 text-primary" aria-hidden="true"></span> Dashboard
                     </NavLink>
                 </div>
 
@@ -41,12 +41,12 @@
                 </div>
                 <div class="nav-item px-2">
                     <NavLink class="nav-link" href="patient/medicines">
-                        <span class="bi bi-capsule" aria-hidden="true"></span> Medications
+                        <span class="bi bi-capsule text-info" aria-hidden="true"></span> Medications
                     </NavLink>
                 </div>
                 <div class="nav-item px-2">
                     <NavLink class="nav-link" href="patient/compliance-test">
-                        <span class="bi bi-journal-medical" aria-hidden="true"></span> Intake Logs
+                        <span class="bi bi-journal-medical text-success" aria-hidden="true"></span> Intake Logs
                     </NavLink>
                 </div>
 
@@ -55,7 +55,12 @@
                 </div>
                 <div class="nav-item px-2">
                     <NavLink class="nav-link" href="patient/interaction-checker">
-                        <span class="bi bi-shield-check" aria-hidden="true"></span> Interaction Checker
+                        <span class="bi bi-shield-check text-danger" aria-hidden="true"></span> Medication Safety & Details
+                    </NavLink>
+                </div>
+                <div class="nav-item px-2">
+                    <NavLink class="nav-link" href="patient/interaction-reports">
+                        <span class="bi bi-journal-text text-warning" aria-hidden="true"></span> Saved Safety Reports
                     </NavLink>
                 </div>
 
@@ -64,19 +69,19 @@
                 </div>
                 <div class="nav-item px-2">
                     <NavLink class="nav-link" href="patient/caregivers">
-                        <span class="bi bi-people-fill" aria-hidden="true"></span> Caregivers
+                        <span class="bi bi-people-fill text-primary" aria-hidden="true"></span> Caregivers
                     </NavLink>
                 </div>
                 <AuthorizeView Roles="Patient">
                     <Authorized Context="premiumCareNetwork">
                         <div class="nav-item px-2">
                             <NavLink class="nav-link" href="doctors">
-                                <span class="bi bi-heart-pulse-fill" aria-hidden="true"></span> Doctors
+                                <span class="bi bi-heart-pulse-fill text-danger" aria-hidden="true"></span> Doctors
                             </NavLink>
                         </div>
                         <div class="nav-item px-2">
                             <NavLink class="nav-link" href="consultations">
-                                <span class="bi bi-camera-video-fill" aria-hidden="true"></span> Consultations
+                                <span class="bi bi-camera-video-fill text-info" aria-hidden="true"></span> Consultations
                             </NavLink>
                         </div>
                     </Authorized>
@@ -87,19 +92,14 @@
                 </div>
                 <div class="nav-item px-2">
                     <NavLink class="nav-link" href="patient/calendar">
-                        <span class="bi bi-calendar-event-fill" aria-hidden="true"></span> Unified Calendar
+                        <span class="bi bi-calendar-event-fill text-primary" aria-hidden="true"></span> Medication Calendar
                     </NavLink>
                 </div>
                 <AuthorizeView Roles="Patient">
                     <Authorized Context="premiumCalendar">
                         <div class="nav-item px-2">
-                            <NavLink class="nav-link" href="appointments/calendar">
-                                <span class="bi bi-calendar-plus" aria-hidden="true"></span> Appointments
-                            </NavLink>
-                        </div>
-                        <div class="nav-item px-2">
                             <NavLink class="nav-link" href="appointments/refills">
-                                <span class="bi bi-prescription2" aria-hidden="true"></span> Refill Reminders
+                                <span class="bi bi-prescription2 text-success" aria-hidden="true"></span> Refill Reminders
                             </NavLink>
                         </div>
                     </Authorized>
@@ -110,12 +110,7 @@
                 </div>
                 <div class="nav-item px-2">
                     <NavLink class="nav-link" href="reports/dashboard">
-                        <span class="bi bi-graph-up" aria-hidden="true"></span> Reports
-                    </NavLink>
-                </div>
-                <div class="nav-item px-2">
-                    <NavLink class="nav-link" href="reports/pdf">
-                        <span class="bi bi-file-earmark-pdf" aria-hidden="true"></span> Export PDF
+                        <span class="bi bi-graph-up text-primary" aria-hidden="true"></span> Reports
                     </NavLink>
                 </div>
                 <div class="nav-item px-2">
@@ -128,11 +123,6 @@
                         <span class="bi bi-arrow-up-circle text-warning" aria-hidden="true"></span> Upgrade Tier
                     </NavLink>
                 </div>
-                <div class="nav-item px-2">
-                    <NavLink class="nav-link" href="billing/history">
-                        <span class="bi bi-receipt" aria-hidden="true"></span> Billing History
-                    </NavLink>
-                </div>
             </Authorized>
         </AuthorizeView>
 
@@ -143,7 +133,7 @@
                 </div>
                 <div class="nav-item px-2">
                     <NavLink class="nav-link" href="caregiver/dashboard">
-                        <span class="bi bi-people-fill" aria-hidden="true"></span> My Patients
+                        <span class="bi bi-people-fill text-primary" aria-hidden="true"></span> My Patients
                     </NavLink>
                 </div>
             </Authorized>
@@ -156,12 +146,12 @@
                 </div>
                 <div class="nav-item px-2">
                     <NavLink class="nav-link" href="doctor/dashboard">
-                        <span class="bi bi-speedometer2" aria-hidden="true"></span> Dashboard
+                        <span class="bi bi-speedometer2 text-primary" aria-hidden="true"></span> Dashboard
                     </NavLink>
                 </div>
                 <div class="nav-item px-2">
                     <NavLink class="nav-link" href="doctor/availability">
-                        <span class="bi bi-calendar-check" aria-hidden="true"></span> Availability
+                        <span class="bi bi-calendar-check text-success" aria-hidden="true"></span> Availability
                     </NavLink>
                 </div>
                 <div class="nav-section-title mt-3">
@@ -170,11 +160,6 @@
                 <div class="nav-item px-2">
                     <NavLink class="nav-link" href="billing/dashboard">
                         <span class="bi bi-star-fill text-warning" aria-hidden="true"></span> Subscription
-                    </NavLink>
-                </div>
-                <div class="nav-item px-2">
-                    <NavLink class="nav-link" href="billing/history">
-                        <span class="bi bi-receipt" aria-hidden="true"></span> Billing History
                     </NavLink>
                 </div>
             </Authorized>
@@ -187,27 +172,27 @@
                 </div>
                 <div class="nav-item px-2">
                     <NavLink class="nav-link" href="admin/dashboard">
-                        <span class="bi bi-speedometer2" aria-hidden="true"></span> Dashboard
+                        <span class="bi bi-speedometer2 text-primary" aria-hidden="true"></span> Dashboard
                     </NavLink>
                 </div>
                 <div class="nav-item px-2">
                     <NavLink class="nav-link" href="admin/users">
-                        <span class="bi bi-people-fill" aria-hidden="true"></span> Users
+                        <span class="bi bi-people-fill text-primary" aria-hidden="true"></span> Users
                     </NavLink>
                 </div>
                 <div class="nav-item px-2">
                     <NavLink class="nav-link" href="admin/doctors">
-                        <span class="bi bi-heart-pulse-fill" aria-hidden="true"></span> Doctors
+                        <span class="bi bi-heart-pulse-fill text-danger" aria-hidden="true"></span> Doctors
                     </NavLink>
                 </div>
                 <div class="nav-item px-2">
                     <NavLink class="nav-link" href="admin/consultations">
-                        <span class="bi bi-camera-video-fill" aria-hidden="true"></span> Consultations
+                        <span class="bi bi-camera-video-fill text-info" aria-hidden="true"></span> Consultations
                     </NavLink>
                 </div>
                 <div class="nav-item px-2">
                     <NavLink class="nav-link" href="admin/subscriptions">
-                        <span class="bi bi-star-fill" aria-hidden="true"></span> Subscriptions
+                        <span class="bi bi-star-fill text-warning" aria-hidden="true"></span> Subscriptions
                     </NavLink>
                 </div>
             </Authorized>
@@ -217,12 +202,12 @@
             <Authorized>
                 <div class="nav-item px-2 mt-4">
                     <NavLink class="nav-link" href="profile">
-                        <span class="bi bi-person-fill" aria-hidden="true"></span> My Profile
+                        <span class="bi bi-person-fill text-info" aria-hidden="true"></span> My Profile
                     </NavLink>
                 </div>
                 <div class="nav-item px-2">
                     <button class="nav-link btn btn-link" @onclick="HandleLogout">
-                        <span class="bi bi-box-arrow-right" aria-hidden="true"></span> Logout
+                        <span class="bi bi-box-arrow-right text-secondary" aria-hidden="true"></span> Logout
                     </button>
                 </div>
             </Authorized>
@@ -242,8 +227,6 @@
         await JS.InvokeVoidAsync("localStorage.removeItem", "medialert_user_id");
         await JS.InvokeVoidAsync("localStorage.removeItem", "medialert_role");
         await JS.InvokeVoidAsync("localStorage.removeItem", "medialert_full_name");
-        
-        ((MediAlert.Providers.JwtAuthenticationStateProvider)AuthStateProvider).NotifyUserLogout();
-        Navigation.NavigateTo("/login");
+        Navigation.NavigateTo("/login", forceLoad: true);
     }
 }

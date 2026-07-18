@@ -6,6 +6,9 @@ using MediAlert.Services.Reports.Interfaces;
 using MediAlert.Services.Reports.Queries;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+
+using MediAlert.Services.Reports.Statistics;
 
 namespace MediAlert.Controllers;
 
@@ -19,13 +22,20 @@ public class ReportsController : ControllerBase
     private readonly IReportQueryLayer _queryLayer;
     private readonly IPdfExportService _pdfExportService;
     private readonly MediAlert.Data.ApplicationDbContext _dbContext;
+    private readonly IStatisticsEngine _statisticsEngine;
 
-    public ReportsController(IReportService reportService, IReportQueryLayer queryLayer, IPdfExportService pdfExportService, MediAlert.Data.ApplicationDbContext dbContext)
+    public ReportsController(
+        IReportService reportService, 
+        IReportQueryLayer queryLayer, 
+        IPdfExportService pdfExportService, 
+        MediAlert.Data.ApplicationDbContext dbContext,
+        IStatisticsEngine statisticsEngine)
     {
         _reportService = reportService;
         _queryLayer = queryLayer;
         _pdfExportService = pdfExportService;
         _dbContext = dbContext;
+        _statisticsEngine = statisticsEngine;
     }
 
     [HttpGet("compliance")]
@@ -34,7 +44,7 @@ public class ReportsController : ControllerBase
         var targetPatientId = await ResolveTargetPatientIdAsync(patientId, cancellationToken);
         if (targetPatientId == null) return Forbid();
 
-        var result = await _reportService.GenerateMonthlyComplianceReportAsync(targetPatientId.Value, month, year, cancellationToken);
+        var result = await _reportService.GenerateMonthlyComplianceReportAsync(targetPatientId.Value, month, year, false, cancellationToken);
         return ToActionResult(result);
     }
 
@@ -58,13 +68,55 @@ public class ReportsController : ControllerBase
         if (patient == null)
             return NotFound("Patient not found.");
 
-        var result = await _reportService.GenerateMonthlyComplianceReportAsync(targetPatientId.Value, month, year, cancellationToken);
+        var result = await _reportService.GenerateMonthlyComplianceReportAsync(targetPatientId.Value, month, year, false, cancellationToken);
         if (!result.Succeeded || result.Data == null)
             return BadRequest(result.ErrorMessage);
 
         var pdfBytes = await _pdfExportService.GenerateComplianceReportPdfAsync(result.Data, patient);
         
         return File(pdfBytes, "application/pdf", $"ComplianceReport_{year}_{month:D2}.pdf");
+    }
+
+    [HttpGet("custom/pdf")]
+    public async Task<IActionResult> GetCustomCompliancePdf([FromQuery] int windowDays, CancellationToken cancellationToken, [FromQuery] Guid? patientId = null)
+    {
+        var targetPatientId = await ResolveTargetPatientIdAsync(patientId, cancellationToken);
+        if (targetPatientId == null) return Forbid();
+        
+        var patient = await _queryLayer.GetPatientAsync(targetPatientId.Value, cancellationToken);
+        if (patient == null)
+            return NotFound("Patient not found.");
+
+        var endDate = DateOnly.FromDateTime(DateTime.UtcNow);
+        var startDate = endDate.AddDays(-windowDays + 1);
+
+        var logs = await _queryLayer.GetIntakeLogsAsync(targetPatientId.Value, startDate, endDate, cancellationToken);
+        var medications = await _queryLayer.GetMedicationsAsync(targetPatientId.Value, cancellationToken);
+        var report = _statisticsEngine.CalculateCompliance(targetPatientId.Value, startDate, endDate, logs, medications);
+
+        var pdfBytes = await _pdfExportService.GenerateComplianceReportPdfAsync(report, patient);
+        
+        return File(pdfBytes, "application/pdf", $"ComplianceReport_{windowDays}Days_{endDate:yyyyMMdd}.pdf");
+    }
+
+    [HttpGet("interactions/pdf")]
+    public async Task<IActionResult> GetInteractionReportsPdf(CancellationToken cancellationToken, [FromQuery] Guid? patientId = null)
+    {
+        var targetPatientId = await ResolveTargetPatientIdAsync(patientId, cancellationToken);
+        if (targetPatientId == null) return Forbid();
+        
+        var patient = await _queryLayer.GetPatientAsync(targetPatientId.Value, cancellationToken);
+        if (patient == null)
+            return NotFound("Patient not found.");
+
+        var reports = await _dbContext.InteractionReports
+            .Where(r => r.PatientId == targetPatientId.Value && r.IsSaved)
+            .OrderByDescending(r => r.GeneratedAt)
+            .ToListAsync(cancellationToken);
+
+        var pdfBytes = await _pdfExportService.GenerateAllInteractionReportsPdfAsync(reports, patient);
+        
+        return File(pdfBytes, "application/pdf", $"SavedInteractionReports_{DateTime.UtcNow:yyyyMMdd}.pdf");
     }
 
     private Guid GetUserId() => MediAlert.Extensions.ClaimsPrincipalExtensions.GetUserId(User);

@@ -8,6 +8,7 @@
     <!-- Treat warnings as errors in production builds for code quality -->
     <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
     <UserSecretsId>2ac0d5f7-fd9b-49a1-b266-61b72ac1ded4</UserSecretsId>
+    <DefaultItemExcludes>$(DefaultItemExcludes);publish\**</DefaultItemExcludes>
   </PropertyGroup>
 
   <ItemGroup>
@@ -35,10 +36,11 @@
     <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="9.0.0" />
 
     <!-- JWT token generation library -->
-    <PackageReference Include="Microsoft.IdentityModel.Tokens" Version="8.3.0" />
+    <PackageReference Include="Microsoft.IdentityModel.Tokens" Version="8.3.1" />
     <PackageReference Include="QuestPDF" Version="2026.5.0" />
     <PackageReference Include="Stripe.net" Version="51.2.0" />
-    <PackageReference Include="System.IdentityModel.Tokens.Jwt" Version="8.3.0" />
+    <PackageReference Include="System.IdentityModel.Tokens.Jwt" Version="8.3.1" />
+    <PackageReference Include="Twilio" Version="7.14.9" />
 
     <!-- ─── Swagger / OpenAPI ────────────────────────────────────────── -->
     <!-- Interactive API documentation at /swagger -->

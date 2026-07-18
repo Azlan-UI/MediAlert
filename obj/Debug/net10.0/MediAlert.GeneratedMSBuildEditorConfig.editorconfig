@@ -35,32 +35,40 @@ build_property.EnableCodeStyleSeverity =
 build_metadata.AdditionalFiles.TargetPath = Q29tcG9uZW50c1xBcHAucmF6b3I=
 build_metadata.AdditionalFiles.CssScope = 
 
+[C:/Users/STS/Desktop/MediAlert/Components/Pages/Auth/ResetPassword.razor]
+build_metadata.AdditionalFiles.TargetPath = Q29tcG9uZW50c1xQYWdlc1xBdXRoXFJlc2V0UGFzc3dvcmQucmF6b3I=
+build_metadata.AdditionalFiles.CssScope = 
+
+[C:/Users/STS/Desktop/MediAlert/Components/Pages/Caregiver/CaregiverPatientView.razor]
+build_metadata.AdditionalFiles.TargetPath = Q29tcG9uZW50c1xQYWdlc1xDYXJlZ2l2ZXJcQ2FyZWdpdmVyUGF0aWVudFZpZXcucmF6b3I=
+build_metadata.AdditionalFiles.CssScope = 
+
+[C:/Users/STS/Desktop/MediAlert/Components/Pages/ComplianceReport.razor]
+build_metadata.AdditionalFiles.TargetPath = Q29tcG9uZW50c1xQYWdlc1xDb21wbGlhbmNlUmVwb3J0LnJhem9y
+build_metadata.AdditionalFiles.CssScope = 
+
 [C:/Users/STS/Desktop/MediAlert/Components/Pages/Counter.razor]
 build_metadata.AdditionalFiles.TargetPath = Q29tcG9uZW50c1xQYWdlc1xDb3VudGVyLnJhem9y
 build_metadata.AdditionalFiles.CssScope = 
 
-[C:/Users/STS/Desktop/MediAlert/Components/Pages/DrugInteractionChecker.razor]
-build_metadata.AdditionalFiles.TargetPath = Q29tcG9uZW50c1xQYWdlc1xEcnVnSW50ZXJhY3Rpb25DaGVja2VyLnJhem9y
+[C:/Users/STS/Desktop/MediAlert/Components/Pages/Doctors/ConsultationDetails.razor]
+build_metadata.AdditionalFiles.TargetPath = Q29tcG9uZW50c1xQYWdlc1xEb2N0b3JzXENvbnN1bHRhdGlvbkRldGFpbHMucmF6b3I=
+build_metadata.AdditionalFiles.CssScope = 
+
+[C:/Users/STS/Desktop/MediAlert/Components/Pages/Doctors/PatientMedicalProfile.razor]
+build_metadata.AdditionalFiles.TargetPath = Q29tcG9uZW50c1xQYWdlc1xEb2N0b3JzXFBhdGllbnRNZWRpY2FsUHJvZmlsZS5yYXpvcg==
 build_metadata.AdditionalFiles.CssScope = 
 
 [C:/Users/STS/Desktop/MediAlert/Components/Pages/Error.razor]
 build_metadata.AdditionalFiles.TargetPath = Q29tcG9uZW50c1xQYWdlc1xFcnJvci5yYXpvcg==
 build_metadata.AdditionalFiles.CssScope = 
 
-[C:/Users/STS/Desktop/MediAlert/Components/Pages/Home.razor]
-build_metadata.AdditionalFiles.TargetPath = Q29tcG9uZW50c1xQYWdlc1xIb21lLnJhem9y
-build_metadata.AdditionalFiles.CssScope = 
-
-[C:/Users/STS/Desktop/MediAlert/Components/Pages/Login.razor]
-build_metadata.AdditionalFiles.TargetPath = Q29tcG9uZW50c1xQYWdlc1xMb2dpbi5yYXpvcg==
-build_metadata.AdditionalFiles.CssScope = 
-
 [C:/Users/STS/Desktop/MediAlert/Components/Pages/NotFound.razor]
 build_metadata.AdditionalFiles.TargetPath = Q29tcG9uZW50c1xQYWdlc1xOb3RGb3VuZC5yYXpvcg==
 build_metadata.AdditionalFiles.CssScope = 
 
-[C:/Users/STS/Desktop/MediAlert/Components/Pages/PatientDashboard.razor]
-build_metadata.AdditionalFiles.TargetPath = Q29tcG9uZW50c1xQYWdlc1xQYXRpZW50RGFzaGJvYXJkLnJhem9y
+[C:/Users/STS/Desktop/MediAlert/Components/Pages/Reports/ComplianceReportView.razor]
+build_metadata.AdditionalFiles.TargetPath = Q29tcG9uZW50c1xQYWdlc1xSZXBvcnRzXENvbXBsaWFuY2VSZXBvcnRWaWV3LnJhem9y
 build_metadata.AdditionalFiles.CssScope = 
 
 [C:/Users/STS/Desktop/MediAlert/Components/Pages/SavedReports.razor]
@@ -119,13 +127,25 @@ build_metadata.AdditionalFiles.CssScope =
 build_metadata.AdditionalFiles.TargetPath = Q29tcG9uZW50c1xMYXlvdXRcTWFpbkxheW91dC5yYXpvcg==
 build_metadata.AdditionalFiles.CssScope = b-9iwzejm88b
 
+[C:/Users/STS/Desktop/MediAlert/Components/Layout/MobileBottomNav.razor]
+build_metadata.AdditionalFiles.TargetPath = Q29tcG9uZW50c1xMYXlvdXRcTW9iaWxlQm90dG9tTmF2LnJhem9y
+build_metadata.AdditionalFiles.CssScope = b-uxyopix1n0
+
 [C:/Users/STS/Desktop/MediAlert/Components/Layout/NavMenu.razor]
 build_metadata.AdditionalFiles.TargetPath = Q29tcG9uZW50c1xMYXlvdXRcTmF2TWVudS5yYXpvcg==
 build_metadata.AdditionalFiles.CssScope = b-usyvu98mvm
 
+[C:/Users/STS/Desktop/MediAlert/Components/Layout/NotificationDropdown.razor]
+build_metadata.AdditionalFiles.TargetPath = Q29tcG9uZW50c1xMYXlvdXRcTm90aWZpY2F0aW9uRHJvcGRvd24ucmF6b3I=
+build_metadata.AdditionalFiles.CssScope = b-906mgnkmng
+
 [C:/Users/STS/Desktop/MediAlert/Components/Layout/ReconnectModal.razor]
 build_metadata.AdditionalFiles.TargetPath = Q29tcG9uZW50c1xMYXlvdXRcUmVjb25uZWN0TW9kYWwucmF6b3I=
 build_metadata.AdditionalFiles.CssScope = b-npyj315rej
+
+[C:/Users/STS/Desktop/MediAlert/Components/Layout/UserProfileDropdown.razor]
+build_metadata.AdditionalFiles.TargetPath = Q29tcG9uZW50c1xMYXlvdXRcVXNlclByb2ZpbGVEcm9wZG93bi5yYXpvcg==
+build_metadata.AdditionalFiles.CssScope = b-196csdswmh
 
 [C:/Users/STS/Desktop/MediAlert/Components/Pages/Admin/AdminConsultations.razor]
 build_metadata.AdditionalFiles.TargetPath = Q29tcG9uZW50c1xQYWdlc1xBZG1pblxBZG1pbkNvbnN1bHRhdGlvbnMucmF6b3I=
@@ -159,9 +179,9 @@ build_metadata.AdditionalFiles.CssScope = b-7aapiignus
 build_metadata.AdditionalFiles.TargetPath = Q29tcG9uZW50c1xQYWdlc1xBcHBvaW50bWVudHNcUmVmaWxsUmVtaW5kZXJzLnJhem9y
 build_metadata.AdditionalFiles.CssScope = b-f1ynils06m
 
-[C:/Users/STS/Desktop/MediAlert/Components/Pages/Billing/BillingHistory.razor]
-build_metadata.AdditionalFiles.TargetPath = Q29tcG9uZW50c1xQYWdlc1xCaWxsaW5nXEJpbGxpbmdIaXN0b3J5LnJhem9y
-build_metadata.AdditionalFiles.CssScope = b-q3j51s4z3k
+[C:/Users/STS/Desktop/MediAlert/Components/Pages/Auth/ForgotPassword.razor]
+build_metadata.AdditionalFiles.TargetPath = Q29tcG9uZW50c1xQYWdlc1xBdXRoXEZvcmdvdFBhc3N3b3JkLnJhem9y
+build_metadata.AdditionalFiles.CssScope = b-3y32ba8pms
 
 [C:/Users/STS/Desktop/MediAlert/Components/Pages/Billing/SubscriptionDashboard.razor]
 build_metadata.AdditionalFiles.TargetPath = Q29tcG9uZW50c1xQYWdlc1xCaWxsaW5nXFN1YnNjcmlwdGlvbkRhc2hib2FyZC5yYXpvcg==
@@ -187,6 +207,14 @@ build_metadata.AdditionalFiles.CssScope = b-yq5pnkquau
 build_metadata.AdditionalFiles.TargetPath = Q29tcG9uZW50c1xQYWdlc1xEb2N0b3JzXENvbnN1bHRhdGlvbkhpc3RvcnkucmF6b3I=
 build_metadata.AdditionalFiles.CssScope = b-pw7fgkkwap
 
+[C:/Users/STS/Desktop/MediAlert/Components/Pages/Doctors/DoctorAvailabilityManager.razor]
+build_metadata.AdditionalFiles.TargetPath = Q29tcG9uZW50c1xQYWdlc1xEb2N0b3JzXERvY3RvckF2YWlsYWJpbGl0eU1hbmFnZXIucmF6b3I=
+build_metadata.AdditionalFiles.CssScope = b-052ncqecuq
+
+[C:/Users/STS/Desktop/MediAlert/Components/Pages/Doctors/DoctorDashboard.razor]
+build_metadata.AdditionalFiles.TargetPath = Q29tcG9uZW50c1xQYWdlc1xEb2N0b3JzXERvY3RvckRhc2hib2FyZC5yYXpvcg==
+build_metadata.AdditionalFiles.CssScope = b-ciyl2a0o8c
+
 [C:/Users/STS/Desktop/MediAlert/Components/Pages/Doctors/DoctorProfile.razor]
 build_metadata.AdditionalFiles.TargetPath = Q29tcG9uZW50c1xQYWdlc1xEb2N0b3JzXERvY3RvclByb2ZpbGUucmF6b3I=
 build_metadata.AdditionalFiles.CssScope = b-jbpix87b91
@@ -199,9 +227,25 @@ build_metadata.AdditionalFiles.CssScope = b-rhl3pu2p4d
 build_metadata.AdditionalFiles.TargetPath = Q29tcG9uZW50c1xQYWdlc1xEb2N0b3JzXFZpZGVvQ29uc3VsdGF0aW9uLnJhem9y
 build_metadata.AdditionalFiles.CssScope = b-iy1rsttu2c
 
+[C:/Users/STS/Desktop/MediAlert/Components/Pages/DrugInteractionChecker.razor]
+build_metadata.AdditionalFiles.TargetPath = Q29tcG9uZW50c1xQYWdlc1xEcnVnSW50ZXJhY3Rpb25DaGVja2VyLnJhem9y
+build_metadata.AdditionalFiles.CssScope = b-ggtm59m2gm
+
 [C:/Users/STS/Desktop/MediAlert/Components/Pages/HealthProfile.razor]
 build_metadata.AdditionalFiles.TargetPath = Q29tcG9uZW50c1xQYWdlc1xIZWFsdGhQcm9maWxlLnJhem9y
 build_metadata.AdditionalFiles.CssScope = b-7yn9hg9ioj
+
+[C:/Users/STS/Desktop/MediAlert/Components/Pages/Login.razor]
+build_metadata.AdditionalFiles.TargetPath = Q29tcG9uZW50c1xQYWdlc1xMb2dpbi5yYXpvcg==
+build_metadata.AdditionalFiles.CssScope = b-8jj1yni8yu
+
+[C:/Users/STS/Desktop/MediAlert/Components/Pages/Notifications.razor]
+build_metadata.AdditionalFiles.TargetPath = Q29tcG9uZW50c1xQYWdlc1xOb3RpZmljYXRpb25zLnJhem9y
+build_metadata.AdditionalFiles.CssScope = b-adl1bgbcge
+
+[C:/Users/STS/Desktop/MediAlert/Components/Pages/PatientDashboard.razor]
+build_metadata.AdditionalFiles.TargetPath = Q29tcG9uZW50c1xQYWdlc1xQYXRpZW50RGFzaGJvYXJkLnJhem9y
+build_metadata.AdditionalFiles.CssScope = b-trms5fo7xv
 
 [C:/Users/STS/Desktop/MediAlert/Components/Pages/PatientMedicines.razor]
 build_metadata.AdditionalFiles.TargetPath = Q29tcG9uZW50c1xQYWdlc1xQYXRpZW50TWVkaWNpbmVzLnJhem9y
@@ -211,10 +255,6 @@ build_metadata.AdditionalFiles.CssScope = b-p0aekdfx92
 build_metadata.AdditionalFiles.TargetPath = Q29tcG9uZW50c1xQYWdlc1xQcm9maWxlLnJhem9y
 build_metadata.AdditionalFiles.CssScope = b-t2te2iar98
 
-[C:/Users/STS/Desktop/MediAlert/Components/Pages/Reports/CompliancePdfExport.razor]
-build_metadata.AdditionalFiles.TargetPath = Q29tcG9uZW50c1xQYWdlc1xSZXBvcnRzXENvbXBsaWFuY2VQZGZFeHBvcnQucmF6b3I=
-build_metadata.AdditionalFiles.CssScope = b-3todps96n5
-
 [C:/Users/STS/Desktop/MediAlert/Components/Pages/Reports/ReportsDashboard.razor]
 build_metadata.AdditionalFiles.TargetPath = Q29tcG9uZW50c1xQYWdlc1xSZXBvcnRzXFJlcG9ydHNEYXNoYm9hcmQucmF6b3I=
 build_metadata.AdditionalFiles.CssScope = b-954u9z88no
@@ -222,3 +262,7 @@ build_metadata.AdditionalFiles.CssScope = b-954u9z88no
 [C:/Users/STS/Desktop/MediAlert/Components/Pages/SignUp.razor]
 build_metadata.AdditionalFiles.TargetPath = Q29tcG9uZW50c1xQYWdlc1xTaWduVXAucmF6b3I=
 build_metadata.AdditionalFiles.CssScope = b-f1v3b3kfby
+
+[C:/Users/STS/Desktop/MediAlert/Components/Pages/Splash.razor]
+build_metadata.AdditionalFiles.TargetPath = Q29tcG9uZW50c1xQYWdlc1xTcGxhc2gucmF6b3I=
+build_metadata.AdditionalFiles.CssScope = b-n9jktnv46h

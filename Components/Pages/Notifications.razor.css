@@ -1,0 +1,121 @@
+.notifications-page {
+    padding: 2rem;
+    background-color: #f8fafc;
+    min-height: 100vh;
+}
+
+.notifications-container {
+    max-width: 800px;
+    margin: 0 auto;
+    background: #ffffff;
+    border-radius: 16px;
+    padding: 2rem;
+    box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.05);
+    border: 1px solid #e2e8f0;
+}
+
+.notification-list {
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+}
+
+.notification-card {
+    display: flex;
+    align-items: flex-start;
+    padding: 1.25rem;
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    border-radius: 12px;
+    cursor: pointer;
+    transition: all 0.2s ease-in-out;
+    position: relative;
+    overflow: hidden;
+}
+
+.notification-card:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 12px 20px -5px rgba(0, 0, 0, 0.08) !important;
+    border-color: #cbd5e1;
+}
+
+.notification-card.unread {
+    background: #f1f5f9;
+    border-color: #cbd5e1;
+}
+
+.notification-icon-wrapper {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 48px;
+    height: 48px;
+    border-radius: 50%;
+    margin-right: 1.25rem;
+    flex-shrink: 0;
+    font-size: 1.25rem;
+}
+
+.bg-light-primary { background-color: #eff6ff; }
+.bg-light-success { background-color: #ecfdf5; }
+.bg-light-warning { background-color: #fffbeb; }
+.bg-light-info { background-color: #f0fdf4; }
+.bg-light-secondary { background-color: #f8fafc; }
+
+.notification-body {
+    flex-grow: 1;
+    min-width: 0;
+}
+
+.notification-title {
+    font-size: 1.05rem;
+    color: #1e293b;
+}
+
+.notification-message {
+    font-size: 0.95rem;
+    line-height: 1.5;
+}
+
+.unread-indicator {
+    position: absolute;
+    top: 1.25rem;
+    right: 1.25rem;
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+}
+
+@media (max-width: 768px) {
+    .notifications-page {
+        padding: 1rem;
+    }
+    
+    .notifications-container {
+        padding: 1.25rem;
+        border-radius: 12px;
+    }
+
+    .notification-card {
+        padding: 1rem;
+    }
+
+    .notification-icon-wrapper {
+        width: 40px;
+        height: 40px;
+        font-size: 1.1rem;
+        margin-right: 1rem;
+    }
+
+    .notification-title {
+        font-size: 1rem;
+    }
+
+    .notification-time {
+        font-size: 0.8rem;
+    }
+
+    .notification-message {
+        font-size: 0.85rem;
+    }
+}

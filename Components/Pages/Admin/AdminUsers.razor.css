@@ -15,6 +15,41 @@
     padding: 2.5rem;
 }
 
+/* ── Mobile fixes ── */
+@media (max-width: 768px) {
+    .admin-page {
+        padding: 0.75rem 0.5rem;
+    }
+
+    .admin-panel {
+        padding: 1rem;
+        border-radius: 8px;
+    }
+
+    h1 {
+        font-size: 1.5rem;
+    }
+
+    /* Allow horizontal scroll on the users table */
+    .data-table {
+        display: block;
+        overflow-x: auto;
+        -webkit-overflow-scrolling: touch;
+        white-space: nowrap;
+    }
+
+    .data-table th,
+    .data-table td {
+        padding: 0.6rem 0.75rem;
+        font-size: 0.85rem;
+    }
+
+    .btn-sm {
+        padding: 0.3rem 0.6rem;
+        font-size: 0.78rem;
+    }
+}
+
 .admin-header {
     display: flex;
     flex-direction: column;

@@ -75,6 +75,7 @@
     font-weight: 700;
     text-transform: uppercase;
     letter-spacing: 0.05em;
+    white-space: nowrap;
 }
 
 .card-header {
@@ -154,3 +155,42 @@
     margin-bottom: 2rem;
     border: 1px solid #fecaca;
 }
+
+/* ── Mobile: reduce congestion on billing page ── */
+@media (max-width: 768px) {
+    .upgrade-page {
+        padding: 1.25rem 1rem;
+    }
+
+    .page-header {
+        margin-bottom: 2rem;
+    }
+
+    .page-header h1 {
+        font-size: 1.75rem;
+    }
+
+    .page-header p {
+        font-size: 1rem;
+    }
+
+    .pricing-card {
+        padding: 1.5rem 1.25rem;
+    }
+
+    .card-header {
+        margin-bottom: 1.25rem;
+        padding-bottom: 1.25rem;
+    }
+
+    /* Reduce feature list item spacing — fits more without scrolling */
+    .features li {
+        margin-bottom: 0.55rem;
+        font-size: 0.9rem;
+    }
+
+    .amount {
+        font-size: 2.75rem;
+    }
+}
+

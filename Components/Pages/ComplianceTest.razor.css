@@ -122,3 +122,61 @@
     gap: 0.5rem;
     align-items: center;
 }
+
+/* ── Mobile: Stats grid fix + history compaction ── */
+@media (max-width: 768px) {
+    .test-page {
+        padding: 0.5rem;
+    }
+
+    .demo-header h1 {
+        font-size: 1.4rem;
+    }
+
+    /* Fix the broken letter-by-letter stat wrap — use 2-column grid */
+    .metric-grid {
+        display: grid;
+        grid-template-columns: repeat(2, 1fr);
+        gap: 0.5rem;
+    }
+
+    .metric-card {
+        padding: 0.6rem 0.5rem;
+    }
+
+    .metric-card strong {
+        font-size: 1.3rem;
+    }
+
+    /* Compact medicine grid — single column */
+    .medicine-grid {
+        grid-template-columns: 1fr;
+    }
+
+    /* Compact history table rows to reduce scrolling */
+    .demo-table th,
+    .demo-table td {
+        padding: 0.35rem 0.5rem;
+        font-size: 0.85rem;
+    }
+
+    /* Wrap long table in horizontal scroll instead of breaking layout */
+    .demo-table {
+        display: block;
+        overflow-x: auto;
+        -webkit-overflow-scrolling: touch;
+        white-space: nowrap;
+    }
+
+    .test-section {
+        padding: 0.75rem;
+        margin-top: 0.75rem;
+    }
+
+    /* Reduce recommendation card padding */
+    .recommendation {
+        padding: 0.5rem 0.6rem;
+        font-size: 0.9rem;
+    }
+}
+

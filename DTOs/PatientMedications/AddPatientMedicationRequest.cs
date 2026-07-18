@@ -11,4 +11,5 @@ public sealed class AddPatientMedicationRequest
     public string ScheduledTime { get; set; } = "09:00";
     public string? PrescribingPhysician { get; set; }
     public string? PharmacyName { get; set; }
+    public int CurrentStock { get; set; } = 0;
 }

@@ -11,6 +11,7 @@ public sealed class CaregiverPatientLinkResponse
   public string PatientFullName { get; set; } = string.Empty;
 
   public string CaregiverFullName { get; set; } = string.Empty;
+  public string CaregiverEmail { get; set; } = string.Empty;
 
   public string PermissionLevel { get; set; } = string.Empty;
 

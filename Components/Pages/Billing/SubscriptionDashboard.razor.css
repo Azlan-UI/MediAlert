@@ -1,6 +1,6 @@
 .billing-dashboard {
     padding: 2rem;
-    max-width: 1000px;
+    max-width: 1200px;
     margin: 0 auto;
 }
 
@@ -22,11 +22,12 @@
 
 .dashboard-grid {
     display: grid;
-    grid-template-columns: 1fr 400px;
+    grid-template-columns: 1fr 1fr;
     gap: 2rem;
+    align-items: stretch;
 }
 
-@media (max-width: 800px) {
+@media (max-width: 992px) {
     .dashboard-grid {
         grid-template-columns: 1fr;
     }
@@ -187,3 +188,102 @@
     background: #f9fafb;
     border-radius: 8px;
 }
+
+.table-responsive {
+    overflow-x: auto;
+}
+
+.history-table {
+    width: 100%;
+    border-collapse: collapse;
+}
+
+.history-table th, .history-table td {
+    padding: 1rem;
+    text-align: left;
+    border-bottom: 1px solid #e5e7eb;
+}
+
+.history-table th {
+    font-weight: 600;
+    color: #374151;
+    background: #f9fafb;
+    font-size: 0.9rem;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+}
+
+.history-table tbody tr:last-child td {
+    border-bottom: none;
+}
+
+.history-table tbody tr:hover {
+    background: #fcfcfd;
+}
+
+.mono-text {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    color: #6b7280;
+    font-size: 0.9rem;
+}
+
+.status-badge.status-paid { background: #d1fae5; color: #065f46; }
+.status-badge.status-open { background: #fef3c7; color: #92400e; }
+.status-badge.status-failed { background: #fee2e2; color: #991b1b; }
+.status-badge.status-free { background: #e0f2fe; color: #0369a1; }
+
+.mt-4 {
+    margin-top: 1.5rem;
+}
+
+/* ── Mobile ── */
+@media (max-width: 768px) {
+    .billing-dashboard {
+        padding: 0.75rem;
+    }
+
+    .page-header {
+        margin-bottom: 1.25rem;
+    }
+
+    .page-header h1 {
+        font-size: 1.5rem;
+    }
+
+    .panel {
+        padding: 1.25rem 1rem;
+        border-radius: 10px;
+    }
+
+    /* Plan action buttons: stack vertically */
+    .plan-actions {
+        flex-direction: column;
+        gap: 0.6rem;
+    }
+
+    .plan-actions .btn {
+        width: 100%;
+        text-align: center;
+    }
+
+    /* Invoice items: stack status below info */
+    .invoice-item {
+        flex-direction: column;
+        gap: 0.5rem;
+        align-items: flex-start;
+    }
+
+    /* History table: horizontal scroll */
+    .history-table {
+        display: block;
+        overflow-x: auto;
+        -webkit-overflow-scrolling: touch;
+        white-space: nowrap;
+    }
+
+    .history-table th, .history-table td {
+        padding: 0.6rem 0.75rem;
+        font-size: 0.82rem;
+    }
+}
+

@@ -13,6 +13,7 @@ public class Medication
     public string? PrescribingPhysician { get; set; }
     public string? PharmacyName { get; set; }
     public bool IsActive { get; set; } = true;
+    public int CurrentStock { get; set; } = 0;
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public DateTime? UpdatedAt { get; set; }
 

@@ -1,52 +1,50 @@
 @inherits LayoutComponentBase
 @using Microsoft.AspNetCore.Components.Authorization
+@using System.Security.Claims
 @inject IJSRuntime JS
 @inject AuthenticationStateProvider AuthStateProvider
 @inject NavigationManager Navigation
 @implements IDisposable
 
-<AuthorizeView>
-    <Authorized>
-        <div class="page">
-            <div class="sidebar @(isSidebarOpen ? "sidebar-open" : "")">
-                <NavMenu />
-            </div>
-
-            @if (isSidebarOpen)
-            {
-                <div class="sidebar-backdrop d-md-none" @onclick="ToggleSidebar"></div>
-            }
-
-            <main>
-                <div class="top-header">
-                    <!-- Mobile Hamburger Menu Button -->
-                    <button class="btn btn-link d-md-none text-dark me-auto p-0" style="font-size: 1.5rem; border: none; background: transparent; display: flex; align-items: center;" @onclick="ToggleSidebar">
-                        <i class="bi bi-list"></i>
-                    </button>
-
-                    <div class="user-profile-header">
-                        <NotificationDropdown />
-                        <div class="d-flex align-items-center gap-3">
-                            <span class="badge bg-primary rounded-pill px-3 py-2 text-uppercase fw-bold" style="letter-spacing: 1px;">
-                                @context.User.FindFirst(System.Security.Claims.ClaimTypes.Role)?.Value
-                            </span>
-                            <div class="avatar" title="@context.User.Identity?.Name">
-                                @context.User.Identity?.Name?.FirstOrDefault().ToString().ToUpper()
-                            </div>
-                        </div>
-                    </div>
-                </div>
-
-                <article class="content">
-                    @Body
-                </article>
-            </main>
+<div class="page">
+    @if (showSidebar && isAuthenticated)
+    {
+        <div class="sidebar @(isSidebarOpen ? "sidebar-open" : "")">
+            <NavMenu />
         </div>
-    </Authorized>
-    <NotAuthorized>
-        @Body
-    </NotAuthorized>
-</AuthorizeView>
+
+        @if (isSidebarOpen)
+        {
+            <div class="sidebar-backdrop d-md-none" @onclick="ToggleSidebar"></div>
+        }
+    }
+
+    <main class="@(showSidebar && isAuthenticated ? "" : "no-sidebar-main")">
+        @if (showSidebar && isAuthenticated)
+        {
+            <div class="top-header">
+                <!-- Mobile Hamburger Menu Button -->
+                <button class="btn btn-link d-md-none text-dark me-auto p-0" style="font-size: 1.5rem; border: none; background: transparent; display: flex; align-items: center;" @onclick="ToggleSidebar">
+                    <i class="bi bi-list"></i>
+                </button>
+
+                <div class="user-profile-header">
+                    <NotificationDropdown />
+                    <UserProfileDropdown userName="@userName" userRole="@userRole" />
+                </div>
+            </div>
+        }
+
+        <article class="content pb-mobile-nav @(showSidebar && isAuthenticated ? "" : "p-0")">
+            @Body
+        </article>
+    </main>
+
+    @if (showSidebar && isAuthenticated)
+    {
+        <MobileBottomNav />
+    }
+</div>
 
 <div id="blazor-error-ui" data-nosnippet>
     An unhandled error has occurred.
@@ -56,6 +54,14 @@
 
 @code {
     private bool isSidebarOpen = false;
+    private bool isAuthenticated;
+    private string? userName;
+    private string? userRole;
+
+    [CascadingParameter]
+    private Task<AuthenticationState>? AuthState { get; set; }
+
+    private bool showSidebar => !IsNoSidebarPage();
 
     private void ToggleSidebar()
     {
@@ -67,13 +73,50 @@
         Navigation.LocationChanged += OnLocationChanged;
     }
 
+    protected override async Task OnParametersSetAsync()
+    {
+        if (AuthState != null)
+        {
+            var authState = await AuthState;
+            isAuthenticated = authState.User.Identity?.IsAuthenticated ?? false;
+            userName = authState.User.Identity?.Name;
+            userRole = authState.User.FindFirst(ClaimTypes.Role)?.Value;
+        }
+    }
+
     private void OnLocationChanged(object? sender, Microsoft.AspNetCore.Components.Routing.LocationChangedEventArgs e)
     {
         if (isSidebarOpen)
         {
             isSidebarOpen = false;
-            StateHasChanged();
         }
+        StateHasChanged();
+    }
+
+    private bool IsNoSidebarPage()
+    {
+        var path = Navigation.ToBaseRelativePath(Navigation.Uri).ToLowerInvariant();
+        var queryIndex = path.IndexOf('?');
+        if (queryIndex >= 0)
+        {
+            path = path.Substring(0, queryIndex);
+        }
+
+        if (!string.IsNullOrEmpty(path))
+        {
+            switch (path)
+            {
+                case "error":
+                case "login":
+                case "signup":
+                case "forgot-password":
+                case "reset-password":
+                    return true;
+                default:
+                    return false;
+            }
+        }
+        return true;
     }
 
     public void Dispose()
@@ -93,15 +136,15 @@
                 var userId = await JS.InvokeAsync<string?>("localStorage.getItem", "medialert_user_id");
                 var fullName = await JS.InvokeAsync<string?>("localStorage.getItem", "medialert_full_name");
 
-                var claims = new List<System.Security.Claims.Claim>
+                var claims = new List<Claim>
                 {
-                    new(System.Security.Claims.ClaimTypes.Role, role ?? ""),
-                    new(System.Security.Claims.ClaimTypes.NameIdentifier, userId ?? ""),
-                    new(System.Security.Claims.ClaimTypes.Name, fullName ?? ""),
+                    new(ClaimTypes.Role, role ?? ""),
+                    new(ClaimTypes.NameIdentifier, userId ?? ""),
+                    new(ClaimTypes.Name, fullName ?? ""),
                 };
 
-                var identity = new System.Security.Claims.ClaimsIdentity(claims, "jwt");
-                var principal = new System.Security.Claims.ClaimsPrincipal(identity);
+                var identity = new ClaimsIdentity(claims, "jwt");
+                var principal = new ClaimsPrincipal(identity);
 
                 if (AuthStateProvider is MediAlert.Providers.JwtAuthenticationStateProvider jwtProvider)
                 {

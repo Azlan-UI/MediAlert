@@ -73,8 +73,8 @@
                         <div class="row mt-4">
                             <div class="col-md-6 mb-3">
                                 <p class="text-muted mb-1 text-uppercase fw-semibold" style="font-size: 0.8rem;"><i class="bi bi-calendar-event me-2"></i>Scheduled For</p>
-                                <p class="fw-medium mb-0">@consultation.ScheduledTime.ToLocalTime().ToString("dddd, MMMM dd, yyyy")</p>
-                                <p class="fw-medium">@consultation.ScheduledTime.ToLocalTime().ToString("h:mm tt")</p>
+                                <p class="fw-medium mb-0">@consultation.ScheduledTime.ToString("dddd, MMMM dd, yyyy")</p>
+                                <p class="fw-medium">@consultation.ScheduledTime.ToString("h:mm tt")</p>
                             </div>
                             <div class="col-md-6 mb-3">
                                 <p class="text-muted mb-1 text-uppercase fw-semibold" style="font-size: 0.8rem;"><i class="bi bi-camera-video me-2"></i>Consultation Type</p>
@@ -142,7 +142,7 @@
                         {
                             @if (isDoctorMode || hasPremiumAccess)
                             {
-                                <a href="@consultation.ZoomMeetingUrl" target="_blank" class="btn btn-primary w-100 fw-semibold py-2 mt-2">
+                                <a href="/consultations/@ConsultationId/video" class="btn btn-primary w-100 fw-semibold py-2 mt-2">
                                     <i class="bi bi-box-arrow-up-right me-2"></i> Join Meeting
                                 </a>
                             }
@@ -167,9 +167,49 @@
                         {
                             <hr class="my-4" />
                             <h5 class="fw-bold mb-3">Patient Medical Profile</h5>
-                            <button class="btn btn-outline-info w-100 fw-semibold py-2" @onclick='() => Navigation.NavigateTo($"/doctor/patients/{consultation.PatientId}/profile")'>
+                            <button class="btn btn-outline-info w-100 fw-semibold py-2 mb-3" @onclick='() => Navigation.NavigateTo($"/doctor/patients/{consultation.PatientId}/profile")'>
                                 <i class="bi bi-file-medical me-2"></i> View Profile
                             </button>
+
+                            @if (consultation.Status == "Scheduled" || consultation.Status == "Rescheduled")
+                            {
+                                <hr class="my-4" />
+                                <h5 class="fw-bold mb-3">Cancel Appointment</h5>
+                                <button class="btn btn-outline-danger w-100 fw-semibold py-2" @onclick="ConfirmCancelAsync" disabled="@isCancellingAppointment">
+                                    @if (isCancellingAppointment)
+                                    {
+                                        <span class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>
+                                        <span>Cancelling...</span>
+                                    }
+                                    else
+                                    {
+                                        <i class="bi bi-calendar-x me-2"></i>
+                                        <span>Cancel Appointment</span>
+                                    }
+                                </button>
+                                @if (!string.IsNullOrEmpty(cancelError))
+                                {
+                                    <div class="text-danger mt-2 small"><i class="bi bi-exclamation-circle me-1"></i>@cancelError</div>
+                                }
+                            }
+
+                            @if ((consultation.Status == "Scheduled" || consultation.Status == "Rescheduled") && MediAlert.Utils.TimeUtils.GetLocalNow() >= (consultation.Type == "Video Consultation" ? consultation.ScheduledTime.AddMinutes(-5) : consultation.ScheduledTime))
+                            {
+                                <hr class="my-4" />
+                                <h5 class="fw-bold mb-3">Manage Status</h5>
+                                <div class="d-flex flex-column gap-2">
+                                    <button class="btn btn-success w-100 fw-semibold py-2" @onclick='() => UpdateStatusAsync("Completed")' disabled="@isUpdatingStatus">
+                                        <i class="bi bi-check-circle-fill me-2"></i> Mark as Completed
+                                    </button>
+                                    <button class="btn btn-danger w-100 fw-semibold py-2" @onclick='() => UpdateStatusAsync("Missed")' disabled="@isUpdatingStatus">
+                                        <i class="bi bi-x-circle-fill me-2"></i> Mark as Missed
+                                    </button>
+                                </div>
+                                @if (!string.IsNullOrEmpty(statusError))
+                                {
+                                    <div class="text-danger mt-2 small">@statusError</div>
+                                }
+                            }
                         }
                     </div>
                 </div>
@@ -191,6 +231,10 @@
     private bool isSavingNotes = false;
     private string clinicalNotes = "";
     private string? notesError;
+    private bool isUpdatingStatus = false;
+    private string? statusError;
+    private bool isCancellingAppointment = false;
+    private string? cancelError;
 
     private bool hasPremiumAccess = false;
 
@@ -315,5 +359,76 @@
             "Cancelled" => "bg-danger",
             _ => "bg-secondary"
         };
+    }
+
+    private async Task UpdateStatusAsync(string status)
+    {
+        isUpdatingStatus = true;
+        statusError = null;
+        StateHasChanged();
+
+        try
+        {
+            var token = await JS.InvokeAsync<string>("localStorage.getItem", "medialert_token");
+            using var http = new HttpClient { BaseAddress = new Uri(Navigation.BaseUri) };
+            http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+
+            var response = await http.PostAsJsonAsync($"/api/v1/Appointments/{ConsultationId}/status", status);
+            
+            if (response.IsSuccessStatusCode)
+            {
+                await LoadConsultationAsync(); // Reload to update status badge
+            }
+            else
+            {
+                statusError = "Failed to update status.";
+            }
+        }
+        catch (Exception ex)
+        {
+            statusError = "An error occurred: " + ex.Message;
+        }
+        finally
+        {
+            isUpdatingStatus = false;
+            StateHasChanged();
+        }
+    }
+
+    private async Task ConfirmCancelAsync()
+    {
+        var confirmed = await JS.InvokeAsync<bool>("confirm", "Are you sure you want to cancel this appointment? This action cannot be undone.");
+        if (!confirmed) return;
+
+        isCancellingAppointment = true;
+        cancelError = null;
+        StateHasChanged();
+
+        try
+        {
+            var token = await JS.InvokeAsync<string>("localStorage.getItem", "medialert_token");
+            using var http = new HttpClient { BaseAddress = new Uri(Navigation.BaseUri) };
+            http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+
+            var response = await http.PostAsJsonAsync($"/api/v1/Appointments/{ConsultationId}/status", "Cancelled");
+
+            if (response.IsSuccessStatusCode)
+            {
+                await LoadConsultationAsync();
+            }
+            else
+            {
+                cancelError = "Failed to cancel appointment. Please try again.";
+            }
+        }
+        catch (Exception ex)
+        {
+            cancelError = "An error occurred: " + ex.Message;
+        }
+        finally
+        {
+            isCancellingAppointment = false;
+            StateHasChanged();
+        }
     }
 }

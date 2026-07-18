@@ -30,6 +30,14 @@ public class BillingController : ControllerBase
         return ToActionResult(result);
     }
 
+    [HttpGet("checkout/verify")]
+    public async Task<IActionResult> VerifyCheckout([FromQuery] string sessionId, CancellationToken cancellationToken)
+    {
+        var patientId = GetUserId();
+        var result = await _billingService.VerifyPatientCheckoutSessionAsync(patientId, sessionId, cancellationToken);
+        return ToActionResult(result);
+    }
+
     [HttpPut("upgrade")]
     public async Task<IActionResult> UpgradeSubscription([FromBody] UpgradeSubscriptionRequest request, CancellationToken cancellationToken)
     {

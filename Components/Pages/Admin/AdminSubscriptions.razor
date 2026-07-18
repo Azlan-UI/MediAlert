@@ -41,9 +41,18 @@
                     {
                         <tr>
                             <td>@sub.PatientName</td>
-                            <td><span class="badge badge-active">@sub.Tier</span></td>
                             <td>
-                                @if (sub.Status == "active" || sub.Status == "trialing")
+                                @if (sub.Tier.Equals("Premium", StringComparison.OrdinalIgnoreCase))
+                                {
+                                    <span class="badge badge-premium">@sub.Tier</span>
+                                }
+                                else
+                                {
+                                    <span class="badge badge-free">@sub.Tier</span>
+                                }
+                            </td>
+                            <td>
+                                @if (sub.Status.Equals("active", StringComparison.OrdinalIgnoreCase) || sub.Status.Equals("trialing", StringComparison.OrdinalIgnoreCase))
                                 {
                                     <span class="badge badge-active">@sub.Status</span>
                                 }

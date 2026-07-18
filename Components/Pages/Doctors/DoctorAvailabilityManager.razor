@@ -68,7 +68,7 @@
                         {
                             <div class="mb-3">
                                 <label class="form-label fw-semibold">Specific Date</label>
-                                <input type="date" class="form-control" @bind="newSpecificDate" />
+                                <input type="date" class="form-control" @bind="newSpecificDate" min="@DateTime.Today.ToString("yyyy-MM-dd")" />
                             </div>
                         }
                         
@@ -251,6 +251,16 @@
         {
             ShowMessage("End time must be after start time.", true);
             return;
+        }
+
+        if (slotType == "specific")
+        {
+            var combinedDateTime = newSpecificDate.Date.Add(newStartTime.TimeOfDay);
+            if (combinedDateTime < DateTime.Now)
+            {
+                ShowMessage("Cannot add availability in the past.", true);
+                return;
+            }
         }
 
         isSaving = true;

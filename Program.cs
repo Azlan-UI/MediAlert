@@ -59,6 +59,17 @@ static string FirstConfigured(string? preferred, string fallback) =>
 builder.Services.AddOpenFdaIntegration(builder.Configuration);
 builder.Services.AddComplianceServices();
 builder.Services.AddModule6To10Services();
+builder.Services.AddHttpClient<MediAlert.Services.RxNav.IRxNavClient, MediAlert.Services.RxNav.RxNavClient>(c => { c.Timeout = TimeSpan.FromSeconds(5); });
+
+// Interaction Engine Services
+builder.Services.AddHttpClient<MediAlert.Services.InteractionEngine.IRxNormService, MediAlert.Services.InteractionEngine.RxNormService>(c => { c.Timeout = TimeSpan.FromSeconds(5); });
+builder.Services.AddHttpClient<MediAlert.Services.InteractionEngine.IRxNavService, MediAlert.Services.InteractionEngine.RxNavService>(c => { c.Timeout = TimeSpan.FromSeconds(5); });
+builder.Services.AddHttpClient<MediAlert.Services.InteractionEngine.IOpenFDAService, MediAlert.Services.InteractionEngine.OpenFDAService>();
+builder.Services.AddHttpClient<MediAlert.Services.InteractionEngine.IDailyMedService, MediAlert.Services.InteractionEngine.DailyMedService>();
+builder.Services.AddHttpClient<MediAlert.Services.InteractionEngine.IPubChemService, MediAlert.Services.InteractionEngine.PubChemService>();
+builder.Services.AddSingleton<MediAlert.Services.InteractionEngine.IDrugInteractionDecisionEngine, MediAlert.Services.InteractionEngine.DrugInteractionDecisionEngine>();
+builder.Services.AddScoped<MediAlert.Services.InteractionEngine.IDrugInteractionAggregator, MediAlert.Services.InteractionEngine.DrugInteractionAggregator>();
+builder.Services.AddMemoryCache();
 
 // ─── 2. DATABASE — Entity Framework Core + SQL Server ────────────────────────
 // UseSqlServer is the SQL Server driver for EF Core.
@@ -237,6 +248,7 @@ builder.Services.AddHttpContextAccessor();
 builder.Services.AddCascadingAuthenticationState();
 builder.Services.AddScoped<Microsoft.AspNetCore.Components.Authorization.AuthenticationStateProvider, MediAlert.Providers.JwtAuthenticationStateProvider>();
 builder.Services.AddScoped<MediAlert.Services.Notifications.INotificationService, MediAlert.Services.Notifications.NotificationService>();
+builder.Services.AddScoped<MediAlert.Services.Notifications.ISmsService, MediAlert.Services.Notifications.TwilioSmsService>();
 builder.Services.AddSingleton<Microsoft.AspNetCore.SignalR.IUserIdProvider, MediAlert.Hubs.CustomUserIdProvider>();
 builder.Services.AddSingleton<MediAlert.Services.Notifications.NotificationNotifier>();
 
@@ -384,6 +396,39 @@ using (var scope = app.Services.CreateScope())
             logger.LogInformation(">>> DATABASE PATIENT: Email={Email}, Subscriptions={Subs}", 
                 p?.User?.Email ?? "NoEmail", 
                 subs.Any() ? string.Join(", ", subs.Select(s => $"{s.Tier}:{s.Status}")) : "None");
+        }
+
+        // Update existing scheduled video consultations to have proper Zoom links and topics
+        var scheduledVideoConsultations = await dbContext.Consultations
+            .Include(c => c.Doctor).ThenInclude(d => d.User)
+            .Include(c => c.Patient).ThenInclude(p => p.User)
+            .Where(c => c.Type.Contains("Video") && c.Status == "Scheduled")
+            .ToListAsync();
+
+        if (scheduledVideoConsultations.Any())
+        {
+            logger.LogInformation("Found {Count} scheduled video consultations for Zoom link topic update.", scheduledVideoConsultations.Count);
+            var zoomService = services.GetRequiredService<MediAlert.Services.Doctors.Interfaces.IZoomApiService>();
+            foreach (var consultation in scheduledVideoConsultations)
+            {
+                try
+                {
+                    var doctorName = consultation.Doctor?.User?.FullName ?? "Doctor";
+                    var patientName = consultation.Patient?.User?.FullName ?? "Patient";
+                    var topic = $"Video Consultation: Dr. {doctorName} & {patientName}";
+
+                    logger.LogInformation("Generating Zoom meeting for consultation {Id} with topic '{Topic}'...", consultation.ConsultationId, topic);
+                    var zoomResult = await zoomService.CreateMeetingAsync(topic, consultation.ScheduledDateTime, 30);
+                    consultation.ZoomMeetingUrl = zoomResult.JoinUrl;
+                    dbContext.Entry(consultation).State = EntityState.Modified;
+                }
+                catch (Exception ex)
+                {
+                    logger.LogError(ex, "Failed to generate Zoom meeting for consultation {Id}.", consultation.ConsultationId);
+                }
+            }
+            await dbContext.SaveChangesAsync();
+            logger.LogInformation("Zoom meeting links and topics updated successfully.");
         }
     }
     catch (Exception ex)
